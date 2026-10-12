@@ -1,0 +1,89 @@
+"""Planned routes (routes/<name>.json from tools.plan_ring) and progress along them."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import config as cfg
+
+
+@dataclass
+class PlannedRoute:
+    name: str
+    level: str
+    closed: bool
+    spacing: float
+    points: np.ndarray  # Nx4: x, y, z, road width
+    raw: dict = field(repr=False, default_factory=dict)
+
+    @classmethod
+    def load(cls, name: str) -> "PlannedRoute":
+        path = cfg.ROUTES_DIR / f"{name}.json"
+        if not path.exists():
+            raise FileNotFoundError(f"no route {path}; plan one with: python -m tools.plan_ring")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return cls(name, raw["level"], raw["closed"], raw["spacing_m"], np.asarray(raw["points"]), raw)
+
+    @property
+    def length(self) -> float:
+        return len(self.points) * self.spacing if self.closed else (len(self.points) - 1) * self.spacing
+
+    def heading(self, i: int, lookahead: float = 10.0) -> float:
+        # Yaw (rad, world XY) of the route direction at point i.
+        j = (i + max(int(lookahead / self.spacing), 1)) % len(self.points)
+        d = self.points[j, :2] - self.points[i, :2]
+        return math.atan2(d[1], d[0])
+
+    def spawn_pose(self, i: int = 0, lane_offset: float = 2.0, lift: float = 0.8):
+        # Position on the route shifted `lane_offset` m to the right of the
+        # centerline, and the BeamNG rot_quat (x, y, z, w) facing along the route.
+        # BeamNG vehicles face -Y at identity, hence the +90 deg.
+        yaw = self.heading(i)
+        right = np.array([math.sin(yaw), -math.cos(yaw)])
+        x, y = self.points[i, :2] + lane_offset * right
+        z = self.points[i, 2] + lift
+        theta = yaw + math.pi / 2
+        return (float(x), float(y), float(z)), (0.0, 0.0, math.sin(theta / 2), math.cos(theta / 2))
+
+
+class RouteTracker:
+    """Monotonic progress along a planned route.
+
+    The nearest route point is searched only in a window around the current
+    one, so a ring that passes close to itself cannot make progress jump.
+    """
+
+    def __init__(self, route: PlannedRoute, start_index: int = 0, window_m: float = 40.0):
+        self.route = route
+        self.n = len(route.points)
+        self.index = start_index
+        self.window = max(int(window_m / route.spacing), 2)
+        self.travelled = 0.0
+        self.lateral = 0.0
+
+    def update(self, pos) -> None:
+        xy = np.asarray(pos, dtype=float)[:2]
+        offsets = np.arange(-self.window, self.window + 1)
+        cand = self.index + offsets
+        if self.route.closed:
+            cand %= self.n
+        else:
+            cand = cand[(cand >= 0) & (cand < self.n)]
+        d = np.linalg.norm(self.route.points[cand, :2] - xy, axis=1)
+        k = int(np.argmin(d))
+        new = int(cand[k])
+        step = new - self.index
+        if self.route.closed:
+            step = (step + self.n // 2) % self.n - self.n // 2
+        self.travelled += step * self.route.spacing
+        self.index = new
+        self.lateral = float(d[k])
+
+    @property
+    def laps(self) -> float:
+        return self.travelled / self.route.length

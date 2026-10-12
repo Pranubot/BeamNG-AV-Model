@@ -1,0 +1,29 @@
+{
+  "name": "belasco_city",
+  "level": "west_coast_usa",
+  "description": "Belasco city grid: West/North Belasco, Chinatown and Downtown, bounded by the beach road (north), the x=-920 street (west), the long SW-NE avenue (southeast) and the hillside diagonal (southwest). Traced from the in-game map selection; the geofence sits ~20 m outside the perimeter ring.",
+  "geofence": [
+    [-945, 895],
+    [-470, 895],
+    [-410, 720],
+    [-270, 535],
+    [-705, 90],
+    [-950, 320]
+  ],
+  "rings": {
+    "perimeter": {
+      "description": "Clockwise loop on the outermost streets; right-hand traffic makes every corner a right turn. Vias sit mid-block on the intended road so snapping cannot pick a side street.",
+      "closed": true,
+      "vias": [
+        [-920, 450],
+        [-920, 820],
+        [-760, 868],
+        [-450, 700],
+        [-370, 608],
+        [-370, 451],
+        [-548, 274],
+        [-730, 139]
+      ]
+    }
+  }
+}
