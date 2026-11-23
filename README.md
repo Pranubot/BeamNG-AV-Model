@@ -51,8 +51,7 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
 - [x] Re-run pilot after the race fix: all files present, dt exactly 0.1 s, pose/speed consistent
       (`python -m tools.check_session`). Found LiDAR visualization dots in every camera; fixed
 - [x] Depth encoding calibrated against LiDAR: meters = value × far (planar z-depth), ~4% at rest
-- [ ] Open: depth reads ~0.6 m closer than LiDAR at 26 km/h (≈0 at rest); likely LiDAR sweep
-      smear, not a camera/pose lag (no frame-sized shift found) — confirm on the full lap
+- [x] ~~Depth reads ~0.6 m closer than LiDAR at speed~~: was the camera pose, see below
 - [x] Full lap attempt 1 (waypoint driver): aborted off_route at 126 m. Waypoints are snapped to
       the nearest navgraph node; one near a junction made the AI turn around. Recorder now
       drives a lane-offset script path by default. Also fixed via 4, which snapped onto a
@@ -60,6 +59,12 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
 - [x] Path-driver pilot (600 frames, 460 m, stereo + LiDAR rig): holds 3.1 m right of center
       (target 2.75) on straights, through the junction that broke the waypoint driver, and
       1.5–4.7 m through the NW right turn at ~13 km/h; 0.47x realtime, 5.5 MB/frame
-- [ ] Full lap (~10 min wall, ~16 GB)
+- [x] Full lap `belasco_city_perimeter_20261123_151408`: completed, 2925 frames, 2364 m, 15.9 GB,
+      597 s wall; all streams complete, dt 0.1 s. Always right of center (median 3.1 m), 30 km/h,
+      85 m of climb; passes 0.2 m from its start pose (0.1 deg) for loop closure. Swings wide for
+      0.4 s at the east corner (-296, 537) where the road widens 7.5 -> 15 m
+- [x] Depth/LiDAR "bias" traced to camera position: configured mounts are not offsets from the
+      ego state pos (~1.2 m apart). Recorder now measures sensor positions (`extrinsics.json`)
+- [ ] Short run to measure extrinsics; re-check the full lap with them (`--extrinsics`)
 - [ ] Export to SLAM formats (TUM/EuRoC), run SLAM offline
 - [ ] Evaluate trajectory/elevation/map against ground truth
