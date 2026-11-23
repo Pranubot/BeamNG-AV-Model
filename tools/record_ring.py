@@ -245,6 +245,9 @@ def main() -> None:
                 vertical_resolution=li.vertical_resolution, vertical_angle=li.vertical_angle,
                 frequency=li.frequency, max_distance=li.max_distance, is_360_mode=li.is_360_mode,
                 is_using_shared_memory=hcfg.rig.shared_memory,
+                # Default True draws the point cloud into the world, and every
+                # camera then records the dots as (moving) image features.
+                is_visualised=False,
             )
 
         # Let the car drop onto the road before handing it to the AI.
