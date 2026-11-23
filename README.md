@@ -65,6 +65,9 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
       0.4 s at the east corner (-296, 537) where the road widens 7.5 -> 15 m
 - [x] Depth/LiDAR "bias" traced to camera position: configured mounts are not offsets from the
       ego state pos (~1.2 m apart). Recorder now measures sensor positions (`extrinsics.json`)
-- [ ] Short run to measure extrinsics; re-check the full lap with them (`--extrinsics`)
-- [ ] Export to SLAM formats (TUM/EuRoC), run SLAM offline
+- [x] Extrinsics measured (`..._153355`): every sensor = configured mount + (0.33 left, 0.23 back,
+      -0.23 up) from the ego state pos, rigid to <1 mm. Full lap re-checked with them: depth vs
+      LiDAR median ~1%, scale 199.4 m/unit. Residual outliers: 3–5% while yawing/pitching
+      (LiDAR sweep), one straight-road frame at 5.5% (scene content, unverified)
+- [ ] Export to SLAM formats (TUM/EuRoC) using measured extrinsics, run SLAM offline
 - [ ] Evaluate trajectory/elevation/map against ground truth

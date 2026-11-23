@@ -7,6 +7,9 @@
 # Harness YAML format (beamng_harness.config), so recorded sessions open with
 # beamng_harness.dataset.RecordedSession and export with export-colmap.
 # Sensor mounts are in BeamNG vehicle space: +X left, -Y forward, +Z up.
+# They are NOT offsets from the ego state pos: measured on 0.40.6 / etk800 every
+# sensor sits at configured + (0.33, 0.23, -0.23) m from state pos (rigid, <1 mm).
+# Use each session's extrinsics.json (measured by record_ring), not these values.
 #
 # Layout:
 #   cam_stereo_left / cam_stereo_right  forward stereo pair, 0.54 m baseline
