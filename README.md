@@ -57,6 +57,9 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
       the nearest navgraph node; one near a junction made the AI turn around. Recorder now
       drives a lane-offset script path by default. Also fixed via 4, which snapped onto a
       side-road stub (route doubled back; `plan_ring` now warns on this). Ring is now 2214 m
-- [ ] Pilot the path driver, then full lap (~20 min wall, ~40 GB with the full rig)
+- [x] Path-driver pilot (600 frames, 460 m, stereo + LiDAR rig): holds 3.1 m right of center
+      (target 2.75) on straights, through the junction that broke the waypoint driver, and
+      1.5–4.7 m through the NW right turn at ~13 km/h; 0.47x realtime, 5.5 MB/frame
+- [ ] Full lap (~10 min wall, ~16 GB)
 - [ ] Export to SLAM formats (TUM/EuRoC), run SLAM offline
 - [ ] Evaluate trajectory/elevation/map against ground truth
