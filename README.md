@@ -52,6 +52,10 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
 - [x] Depth encoding calibrated against LiDAR: meters = value × far (planar z-depth), ~4% at rest
 - [ ] Open: depth reads ~0.6 m closer than LiDAR at 26 km/h (≈0 at rest); likely LiDAR sweep
       smear, not a camera/pose lag (no frame-sized shift found) — confirm on the full lap
-- [ ] Full lap (~20 min wall, ~36 GB with the full rig)
+- [x] Full lap attempt 1 (waypoint driver): aborted off_route at 126 m. Waypoints are snapped to
+      the nearest navgraph node; one near a junction made the AI turn around. Recorder now
+      drives a lane-offset script path by default. Also fixed via 4, which snapped onto a
+      side-road stub (route doubled back; `plan_ring` now warns on this). Ring is now 2214 m
+- [ ] Pilot the path driver, then full lap (~20 min wall, ~40 GB with the full rig)
 - [ ] Export to SLAM formats (TUM/EuRoC), run SLAM offline
 - [ ] Evaluate trajectory/elevation/map against ground truth

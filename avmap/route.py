@@ -39,6 +39,34 @@ class PlannedRoute:
         d = self.points[j, :2] - self.points[i, :2]
         return math.atan2(d[1], d[0])
 
+    def _indices(self, start: int, count: int) -> np.ndarray:
+        idx = start + np.arange(count)
+        if self.closed:
+            return idx % len(self.points)
+        return idx[idx < len(self.points)]
+
+    def lane_line(self, start_index: int = 0, length_m: float | None = None, stride: int = 2,
+                  lane_fraction: float = 0.25, smooth_m: float = 4.0) -> np.ndarray:
+        # Nx4 (x, y, z, r): the route shifted right by lane_fraction * road width
+        # (center of the right-hand lane on a two-way road), every `stride`
+        # points for `length_m` meters (default: one lap). r is the corridor
+        # half-width the AI may use, also lane_fraction * width. Directions are
+        # central differences over +-smooth_m so corners offset smoothly.
+        steps = int(round((self.length if length_m is None else length_m) / self.spacing))
+        idx = self._indices(start_index, steps + 1)[::stride]
+        k = max(int(round(smooth_m / self.spacing)), 1)
+        n = len(self.points)
+        if self.closed:
+            ahead, behind = (idx + k) % n, (idx - k) % n
+        else:
+            ahead, behind = np.minimum(idx + k, n - 1), np.maximum(idx - k, 0)
+        d = self.points[ahead, :2] - self.points[behind, :2]
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        right = np.column_stack([d[:, 1], -d[:, 0]])
+        offset = lane_fraction * self.points[idx, 3]
+        xy = self.points[idx, :2] + right * offset[:, None]
+        return np.column_stack([xy, self.points[idx, 2], offset])
+
     def spawn_pose(self, i: int = 0, lane_offset: float = 2.0, lift: float = 0.8):
         # Position on the route shifted `lane_offset` m to the right of the
         # centerline, and the BeamNG rot_quat (x, y, z, w) facing along the route.

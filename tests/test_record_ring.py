@@ -1,6 +1,22 @@
 import numpy as np
 
-from tools.record_ring import snapshot_camera
+from tests.test_route import square_ring
+from tools.record_ring import PATH_LEAD_M, build_path_script, snapshot_camera
+
+
+def test_path_script_starts_at_car_pose_then_follows_lane_ahead():
+    r = square_ring()  # 400 m CCW ring, width 8, z 10
+    car = [3.0, -2.2, 10.6]
+    script = build_path_script(r, 0, 120.0, car, [1, 0, 0], [0, 0, 1])
+    first, second = script[0], script[1]
+    assert (first["x"], first["y"], first["z"]) == (3.0, -2.2, 10.6)
+    assert first["dir"] == {"x": 1.0, "y": 0.0, "z": 0.0} and first["up"]["z"] == 1.0
+    assert second["x"] == PATH_LEAD_M and second["y"] < 0  # ahead of the car, right of center
+    assert all(set(n) >= {"x", "y", "z", "r"} for n in script)
+    assert all("dir" not in n for n in script[1:])
+    xy = np.array([[n["x"], n["y"]] for n in script[1:]])
+    length = np.linalg.norm(np.diff(xy, axis=0), axis=1).sum()
+    assert 100 < length < 120  # lane line is ~120 m minus the lead, inside corners a bit shorter
 
 
 class FakeShmemCamera:

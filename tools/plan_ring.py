@@ -32,6 +32,15 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def reversals(xy: np.ndarray, max_turn_deg: float = 120.0) -> np.ndarray:
+    # Indices where the path turns back on itself by more than max_turn_deg
+    # between consecutive segments (out-and-back spikes, not corners).
+    seg = np.diff(xy, axis=0)
+    seg = seg / np.maximum(np.linalg.norm(seg, axis=1, keepdims=True), 1e-9)
+    cos = (seg[1:] * seg[:-1]).sum(1)
+    return np.nonzero(cos < np.cos(np.radians(max_turn_deg)))[0] + 1
+
+
 def turn_count(xy: np.ndarray, spacing: float, min_angle_deg: float = 45.0, window: float = 30.0) -> int:
     # Count heading changes larger than min_angle_deg within `window` meters.
     # Expects evenly spaced points (Route.resampled).
@@ -62,6 +71,10 @@ def main() -> None:
               f"{[tuple(route.points[i, :2].round(0)) for i in jumps[:5]]}")
 
     pts = route.resampled(args.spacing)
+    rev = reversals(pts[:, :2])
+    if len(rev):
+        print(f"  warning: route doubles back at {len(rev)} points (a via snapped onto a side road?) at "
+              f"{[tuple(pts[i, :2].round(0)) for i in rev[:5]]}")
     inside = float(points_in_polygon(pts[:, :2], area.geofence).mean())
     z = pts[:, 2]
     dist = np.arange(len(pts)) * args.spacing

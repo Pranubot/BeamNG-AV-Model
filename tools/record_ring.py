@@ -1,8 +1,12 @@
 """Drive a planned ring with BeamNG's AI and record a synchronized mapping session.
 
-The ego vehicle spawns on the route, a BeamNGWaypoint is dropped every
---wp-spacing meters along it, and the built-in AI drives them in order (one lap
-plus --overlap meters, so SLAM sees the start again and can close the loop).
+The ego vehicle spawns on the route and BeamNG's AI drives one lap plus
+--overlap meters (so SLAM sees the start again and can close the loop).
+By default (--driver path) the AI follows the planned route shifted into the
+right-hand lane as a driveUsingPath script: no navgraph snapping, no route
+choices, its own speed planning under --speed-kph. --driver waypoints is the
+older mode (checkpoints every --wp-spacing m, routed node-to-node by the AI);
+it turned around at the first junction on the 0.40.6 full-lap attempt.
 Physics is deterministic and paused; every frame advances exactly
 steps_per_second / hz steps before all sensors are polled, so each frame's
 images, LiDAR and pose share one simulation time.
@@ -59,9 +63,15 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--speed-kph", type=float, default=30.0, help="AI speed limit")
     p.add_argument("--aggression", type=float, default=0.3)
     p.add_argument("--overlap", type=float, default=150.0, help="meters driven past the start to revisit it")
-    p.add_argument("--wp-spacing", type=float, default=20.0, help="meters between AI waypoints")
+    p.add_argument("--driver", choices=("path", "waypoints"), default="path",
+                   help="path: AI follows the planned lane line (driveUsingPath script); "
+                        "waypoints: AI routes between checkpoints snapped to the navgraph")
+    p.add_argument("--wp-spacing", type=float, default=20.0, help="meters between AI waypoints (--driver waypoints)")
     p.add_argument("--start-index", type=int, default=0, help="route point to spawn at")
-    p.add_argument("--lane-offset", type=float, default=2.0, help="spawn this far right of the centerline")
+    p.add_argument("--lane-fraction", type=float, default=0.25,
+                   help="lane line offset right of center, as a fraction of road width")
+    p.add_argument("--lane-offset", type=float, default=None,
+                   help="spawn this far right of the centerline (default: lane-fraction * width)")
     p.add_argument("--settle", type=float, default=3.0, help="sim seconds to settle before the AI starts")
     p.add_argument("--cameras", nargs="+", default=None, help="subset of rig cameras to attach")
     p.add_argument("--no-lidar", action="store_true")
@@ -106,6 +116,47 @@ def snapshot_camera(cam) -> dict[str, bytes | None]:
     raw = cam.poll_raw()
     return {k: bytes(v) if isinstance(v, (bytes, bytearray, memoryview)) else None
             for k, v in ((k, raw.get(k)) for k in ("colour", "depth", "annotation"))}
+
+
+PATH_LEAD_M = 6.0  # first lane-line node this far ahead of the car, so none lies behind it
+PATH_TAIL_M = 40.0  # line continues past the goal so the car is still moving when the run ends
+
+
+def xyz(v) -> dict[str, float]:
+    return {"x": float(v[0]), "y": float(v[1]), "z": float(v[2])}
+
+
+def build_path_script(route: PlannedRoute, start_index: int, length_m: float, car_pos, car_dir, car_up,
+                      lane_fraction: float = 0.25, stride: int = 2) -> list[dict]:
+    # Script for ai.driveUsingPath: the car's current pose, then the lane line.
+    # BeamNG teleports the car to node 1 (dir/up given), so using the measured
+    # pose keeps that teleport small and on the real road surface; the planned
+    # route's z (from DecalRoad nodes, like BeamNG's own navgraph) is used as is.
+    lead = int(round(PATH_LEAD_M / route.spacing))
+    line = route.lane_line(start_index + lead, length_m - PATH_LEAD_M, stride, lane_fraction)
+    first = {**xyz(car_pos), "dir": xyz(car_dir), "up": xyz(car_up), "r": float(line[0, 3])}
+    return [first] + [{**xyz(p[:3]), "r": float(p[3])} for p in line]
+
+
+def start_path_driver(ego: Vehicle, route: PlannedRoute, args: argparse.Namespace, goal: float) -> dict:
+    # Free BeamNGWaypoints are snapped to the nearest navgraph node and routed
+    # node-to-node (lua/ge/map.lua), which near junctions can pick a cross street
+    # and make the AI turn around. A script path has no snapping and no route
+    # choices; the AI keeps its own speed planning under the route speed limit.
+    st = ego.sensors["state"]
+    script = build_path_script(route, args.start_index, goal + PATH_TAIL_M, st["pos"], st["dir"], st["up"],
+                               args.lane_fraction)
+    # beamngpy's drive_using_waypoints does not forward `script`; the tech
+    # protocol's DriveUsingPath handler does (lua/vehicle/extensions/tech/techCore.lua).
+    ego.ai._send(dict(
+        type="DriveUsingPath", script=script, noOfLaps=1,
+        routeSpeed=args.speed_kph / 3.6, routeSpeedMode="limit",
+        aggression=args.aggression, driveInLane=False, avoidCars=False,
+    )).ack("DriveUsingPath")
+    log.info("path driver: %d nodes over %.0f m, lane offset %.0f%% of road width",
+             len(script), goal + PATH_TAIL_M, 100 * args.lane_fraction)
+    return {"path_nodes": len(script), "path_length_m": goal + PATH_TAIL_M,
+            "lane_fraction": args.lane_fraction, "drive_in_lane": False}
 
 
 def save_png(rgba: bytes, w: int, h: int, path: Path) -> None:
@@ -170,22 +221,27 @@ def main() -> None:
     ego = Vehicle("ego", model=hcfg.scenario.vehicle_model, license="PRANU")
     ego.sensors.attach("timer", Timer())
     ego.sensors.attach("electrics", Electrics())
-    spawn_pos, spawn_rot = route.spawn_pose(args.start_index, args.lane_offset)
+    lane_offset = (args.lane_offset if args.lane_offset is not None
+                   else args.lane_fraction * route.points[args.start_index, 3])
+    spawn_pos, spawn_rot = route.spawn_pose(args.start_index, lane_offset)
     scenario.add_vehicle(ego, pos=spawn_pos, rot_quat=spawn_rot)
+    goal = route.length + args.overlap if route.closed else route.length - args.start_index * route.spacing
 
-    stride = max(int(round(args.wp_spacing / route.spacing)), 1)
-    n = len(route.points)
-    wp_idx = [(args.start_index + k) % n for k in range(0, n if route.closed else n - args.start_index, stride)]
-    wp_ids = [f"avmap_wp_{i:04d}" for i in range(len(wp_idx))]
-    scenario.add_checkpoints(
-        [tuple(route.points[i, :3]) for i in wp_idx],
-        [(max(route.points[i, 3] / 2, 3.0),) * 3 for i in wp_idx],
-        ids=wp_ids,
-    )
-    # One lap back to the start, then on through the overlap.
-    targets = wp_ids[1:]
-    if route.closed:
-        targets += wp_ids[: 1 + int(np.ceil(args.overlap / args.wp_spacing))]
+    targets: list[str] = []
+    if args.driver == "waypoints":
+        stride = max(int(round(args.wp_spacing / route.spacing)), 1)
+        n = len(route.points)
+        wp_idx = [(args.start_index + k) % n for k in range(0, n if route.closed else n - args.start_index, stride)]
+        wp_ids = [f"avmap_wp_{i:04d}" for i in range(len(wp_idx))]
+        scenario.add_checkpoints(
+            [tuple(route.points[i, :3]) for i in wp_idx],
+            [(max(route.points[i, 3] / 2, 3.0),) * 3 for i in wp_idx],
+            ids=wp_ids,
+        )
+        # One lap back to the start, then on through the overlap.
+        targets = wp_ids[1:]
+        if route.closed:
+            targets += wp_ids[: 1 + int(np.ceil(args.overlap / args.wp_spacing))]
 
     scenario.make(bng)
     bng.settings.set_deterministic(hcfg.capture.steps_per_second)
@@ -199,9 +255,8 @@ def main() -> None:
         "dt": dt,
         "steps_per_frame": spf,
         "route": {"name": args.route, "length_m": route.length, "closed": route.closed,
-                  "start_index": args.start_index, "overlap_m": args.overlap,
-                  "waypoint_spacing_m": args.wp_spacing, "waypoints": len(wp_ids)},
-        "ai": {"speed_limit_kph": args.speed_kph, "aggression": args.aggression, "drive_in_lane": True},
+                  "start_index": args.start_index, "overlap_m": args.overlap},
+        "ai": {"driver": args.driver, "speed_limit_kph": args.speed_kph, "aggression": args.aggression},
         "spawn": {"pos": spawn_pos, "rot_quat": spawn_rot},
         "beamngpy": __import__("beamngpy").__version__,
         "depth": {
@@ -255,14 +310,19 @@ def main() -> None:
         settle_steps = int(round(args.settle * hcfg.capture.steps_per_second))
         if settle_steps:
             bng.control.step(settle_steps, wait=True)
-        ego.ai.drive_using_waypoints(
-            wp_target_list=targets, no_of_laps=1,
-            route_speed=args.speed_kph / 3.6, route_speed_mode="limit",
-            drive_in_lane=True, aggression=args.aggression, avoid_cars=False,
-        )
+        if args.driver == "path":
+            ego.sensors.poll("state")
+            meta["ai"].update(start_path_driver(ego, route, args, goal))
+        else:
+            ego.ai.drive_using_waypoints(
+                wp_target_list=targets, no_of_laps=1,
+                route_speed=args.speed_kph / 3.6, route_speed_mode="limit",
+                drive_in_lane=True, aggression=args.aggression, avoid_cars=False,
+            )
+            meta["ai"].update({"drive_in_lane": True, "waypoint_spacing_m": args.wp_spacing,
+                               "waypoints": len(targets)})
 
         tracker = RouteTracker(route, args.start_index)
-        goal = route.length + args.overlap if route.closed else route.length - args.start_index * route.spacing
         stalled_since = off_since = None
         cam_cfg = {c.name: c for c in hcfg.rig.cameras}
         log.info("recording %s: target %.0f m at %.0f km/h -> %s", args.route, goal, args.speed_kph, out)

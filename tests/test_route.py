@@ -41,6 +41,42 @@ def test_spawn_faces_along_route_and_sits_right_of_center(start):
     assert np.linalg.norm(offset) == pytest.approx(2.0)
 
 
+def right_of_travel(route: PlannedRoute, pts: np.ndarray, start: int) -> np.ndarray:
+    # Signed side of each lane point relative to the route direction (<0 = right).
+    out = []
+    for k, p in enumerate(pts):
+        i = (start + k * 2) % len(route.points)  # stride 2 in the call below
+        yaw = route.heading(i, lookahead=2.0)
+        d = p[:2] - route.points[i, :2]
+        out.append(math.cos(yaw) * d[1] - math.sin(yaw) * d[0])
+    return np.array(out)
+
+
+def test_lane_line_sits_right_of_center_by_quarter_width():
+    r = square_ring()  # width 8 -> lane center 2 m right
+    pts = r.lane_line(start_index=10, length_m=40.0, stride=2)
+    side = right_of_travel(r, pts, 10)
+    assert np.all(side < 0)
+    np.testing.assert_allclose(np.abs(side), 2.0, atol=1e-6)  # straight edge, away from corners
+    np.testing.assert_allclose(pts[:, 3], 2.0)  # corridor half-width = quarter width
+    np.testing.assert_allclose(pts[:, 2], 10.0)  # z kept
+
+
+def test_lane_line_wraps_a_closed_ring_and_covers_requested_length():
+    r = square_ring()  # 400 m ring, 2 m spacing
+    pts = r.lane_line(start_index=190, length_m=100.0, stride=2)
+    assert len(pts) == 100 // 4 + 1  # every 2nd point (4 m) over 100 m, inclusive
+    seg = np.linalg.norm(np.diff(pts[:, :2], axis=0), axis=1)
+    assert np.all(seg > 1.0) and np.all(seg < 6.0)  # continuous across the index wrap
+
+
+def test_lane_line_stops_at_end_of_open_route():
+    r = square_ring()
+    open_r = PlannedRoute("open", "test", False, r.spacing, r.points[:50])
+    pts = open_r.lane_line(start_index=40, length_m=100.0, stride=1)
+    assert len(pts) == 10  # only indices 40..49 exist
+
+
 def test_tracker_counts_laps_and_survives_wraparound():
     r = square_ring()
     t = RouteTracker(r, start_index=190)  # start near the end of the point list
