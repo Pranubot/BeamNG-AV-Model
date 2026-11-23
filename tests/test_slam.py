@@ -46,13 +46,17 @@ def test_stereo_baseline_from_measured_offsets():
 
 
 def test_orbslam_settings_stereo_and_rgbd():
+    # Upstream v1.0: a rectified stereo pair is Camera.type "Rectified" with Camera1
+    # intrinsics + Stereo.b only ("PinHole" stereo demands Camera2.* and
+    # Stereo.T_c1_c2); RGB-D is "PinHole" with distortion terms (TUM1.yaml).
     s = orbslam_settings(K, fps=10, baseline=0.54, mode="stereo")
     assert s.startswith("%YAML:1.0")
-    for key in ('File.version: "1.0"', 'Camera.type: "PinHole"', "Camera1.fx: 623.5", "Camera.width: 1280",
+    for key in ('File.version: "1.0"', 'Camera.type: "Rectified"', "Camera1.fx: 623.5", "Camera.width: 1280",
                 "Camera.fps: 10", "Stereo.b: 0.54", "Stereo.ThDepth:", "ORBextractor.nFeatures:"):
         assert key in s
-    assert "DepthMapFactor" not in s
+    assert "DepthMapFactor" not in s and "Camera1.k1" not in s and "Camera2" not in s
     d = orbslam_settings(K, fps=10, baseline=0.54, mode="rgbd")
+    assert 'Camera.type: "PinHole"' in d and "Camera1.k1: 0.0" in d
     assert "RGBD.DepthMapFactor: 1000.0" in d
     with pytest.raises(ValueError):
         orbslam_settings(K, fps=10, baseline=0.54, mode="mono-inertial")

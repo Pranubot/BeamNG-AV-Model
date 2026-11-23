@@ -54,8 +54,11 @@ def stereo_baseline(left_offset, right_offset) -> float:
 
 
 def orbslam_settings(intrinsics: dict, fps: float, baseline: float, mode: str) -> str:
-    # ORB-SLAM3 settings (File.version 1.0). Images are rendered, undistorted and
-    # (for stereo) rectified with identical intrinsics, so distortion is zero.
+    # ORB-SLAM3 settings (File.version 1.0, as in upstream KITTI00-02.yaml and
+    # TUM1.yaml). Images are rendered without distortion. The stereo pair is
+    # already rectified (identical intrinsics, parallel axes): type "Rectified"
+    # takes Camera1 + Stereo.b, whereas "PinHole" stereo would demand Camera2.*
+    # and Stereo.T_c1_c2 and rectify again.
     if mode not in ("stereo", "rgbd"):
         raise ValueError(f"mode must be 'stereo' or 'rgbd', not {mode!r}")
     k = intrinsics
@@ -63,10 +66,13 @@ def orbslam_settings(intrinsics: dict, fps: float, baseline: float, mode: str) -
         "%YAML:1.0",
         "",
         'File.version: "1.0"',
-        'Camera.type: "PinHole"',
+        'Camera.type: "Rectified"' if mode == "stereo" else 'Camera.type: "PinHole"',
         f"Camera1.fx: {k['fx']}", f"Camera1.fy: {k['fy']}",
         f"Camera1.cx: {k['cx']}", f"Camera1.cy: {k['cy']}",
-        "Camera1.k1: 0.0", "Camera1.k2: 0.0", "Camera1.p1: 0.0", "Camera1.p2: 0.0",
+    ]
+    if mode == "rgbd":
+        lines += ["Camera1.k1: 0.0", "Camera1.k2: 0.0", "Camera1.p1: 0.0", "Camera1.p2: 0.0"]
+    lines += [
         f"Camera.width: {int(k['width'])}", f"Camera.height: {int(k['height'])}",
         f"Camera.fps: {fps:g}",
         "Camera.RGB: 1",
