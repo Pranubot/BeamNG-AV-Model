@@ -33,6 +33,8 @@ python -m tools.plan_ring --area belasco_city --ring perimeter
 python -m tools.record_ring --route belasco_city_perimeter --max-frames 100   # short pilot
 python -m tools.record_ring --route belasco_city_perimeter                     # full lap + 150 m overlap
 
+python -m tools.check_session          # verify the newest session (files, timing, depth vs LiDAR)
+
 python -m pytest tests
 ```
 
@@ -45,7 +47,11 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
 - [x] Ring recorder written (deterministic stepping, measured sim time, raw float depth)
 - [x] Pilot run in the simulator (0.40.6, 100 frames, all sensors): spawn and AI pickup OK,
       0.25x realtime (full lap ~22 min wall). Found and fixed a camera shared-memory race
-- [ ] Re-run pilot after the race fix; verify image/pose sync, then full lap
-- [ ] Depth encoding calibrated against LiDAR
+- [x] Re-run pilot after the race fix: all files present, dt exactly 0.1 s, pose/speed consistent
+      (`python -m tools.check_session`). Found LiDAR visualization dots in every camera; fixed
+- [x] Depth encoding calibrated against LiDAR: meters = value × far (planar z-depth), ~4% at rest
+- [ ] Open: depth reads ~0.6 m closer than LiDAR at 26 km/h (≈0 at rest); likely LiDAR sweep
+      smear, not a camera/pose lag (no frame-sized shift found) — confirm on the full lap
+- [ ] Full lap (~20 min wall, ~36 GB with the full rig)
 - [ ] Export to SLAM formats (TUM/EuRoC), run SLAM offline
 - [ ] Evaluate trajectory/elevation/map against ground truth

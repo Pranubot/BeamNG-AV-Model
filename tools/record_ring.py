@@ -206,8 +206,9 @@ def main() -> None:
         "beamngpy": __import__("beamngpy").__version__,
         "depth": {
             "format": "npz key 'depth', float32 HxW, raw shared-memory depth buffer",
-            "encoding": "normalized 0..1 as delivered by the simulator; metric conversion to be "
-                        "calibrated against LiDAR (tools/check_depth.py) before use",
+            "encoding": "linear planar (z) depth normalized by the far plane: meters = value * far; "
+                        ">= 0.999 is sky. Verified against LiDAR on 0.40.6 (tools/check_session.py, "
+                        "avmap.camera.depth_to_meters)",
         },
         "conventions": {
             "world": "BeamNG right-handed, Z up; positions in meters",
