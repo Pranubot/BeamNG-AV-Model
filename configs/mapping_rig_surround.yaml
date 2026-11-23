@@ -1,0 +1,97 @@
+# Mapping-run rig for offline SLAM over a planned ring (tools/record_ring.py).
+#
+# Harness YAML format (beamng_harness.config), so recorded sessions open with
+# beamng_harness.dataset.RecordedSession and export with export-colmap.
+# Sensor mounts are in BeamNG vehicle space: +X left, -Y forward, +Z up.
+#
+# Layout:
+#   cam_stereo_left / cam_stereo_right  forward stereo pair, 0.54 m baseline
+#                                        (KITTI-like). Identical intrinsics, parallel
+#                                        axes -> rectified stereo for ORB-SLAM3 etc.
+#                                        The left eye also renders depth (ground truth
+#                                        for the RGB-D variant and for evaluation).
+#   cam_front_left / cam_front_right    +-55 deg, overlap the forward pair
+#   cam_back, cam_back_left/right       rear surround (180, +-110 deg)
+#   lidar_top                           geometry ground truth for map evaluation
+#
+# scenario.spawn / ai_mode are unused: the recorder spawns on the route and
+# drives it itself.
+
+beamng:
+  home: null               # null -> avmap.config.BNG_HOME (BNG_HOME env var overrides)
+  user: null
+  host: localhost
+  port: 25252
+  launch: true
+
+scenario:
+  level: west_coast_usa
+  name: avmap_ring
+  vehicle_model: etk800
+  traffic: 0
+  ai_mode: disabled
+  ai_speed_kph: 30
+
+rig:
+  shared_memory: true
+  cameras:
+    - name: cam_stereo_left
+      pos: [0.27, -1.0, 1.55]
+      dir: [0.0, -1.0, 0.0]
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      near_far_planes: [0.1, 200.0]
+      render_depth: true
+    - name: cam_stereo_right
+      pos: [-0.27, -1.0, 1.55]
+      dir: [0.0, -1.0, 0.0]
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      near_far_planes: [0.1, 200.0]
+      render_depth: false
+    - name: cam_front_left
+      pos: [0.6, -0.8, 1.5]
+      dir: [0.8192, -0.5736, 0.0]    # +55 deg
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      render_depth: false
+    - name: cam_front_right
+      pos: [-0.6, -0.8, 1.5]
+      dir: [-0.8192, -0.5736, 0.0]   # -55 deg
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      render_depth: false
+    - name: cam_back
+      pos: [0.0, 1.8, 1.5]
+      dir: [0.0, 1.0, 0.0]           # 180 deg
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      render_depth: false
+    - name: cam_back_left
+      pos: [0.6, 0.6, 1.5]
+      dir: [0.9397, 0.3420, 0.0]     # +110 deg
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      render_depth: false
+    - name: cam_back_right
+      pos: [-0.6, 0.6, 1.5]
+      dir: [-0.9397, 0.3420, 0.0]    # -110 deg
+      resolution: [1280, 720]
+      fov_y_deg: 60
+      render_depth: false
+  lidar:
+    name: lidar_top
+    pos: [0.0, -0.3, 1.9]
+    vertical_resolution: 64
+    vertical_angle: 26.9
+    frequency: 20
+    max_distance: 120
+    is_360_mode: true
+
+capture:
+  hz: 10
+  steps_per_second: 60
+  num_frames: 0            # unused: the run ends when the ring (plus overlap) is complete
+  warmup_seconds: 0
+  output_dir: data/sessions
+  session_name: null

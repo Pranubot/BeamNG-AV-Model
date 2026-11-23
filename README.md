@@ -14,7 +14,8 @@ The longer-term collection plan is in [beamng_data_collection.md](beamng_data_co
 | `avmap/` | Level reader (roads, zones, minimap from the level `.zip`), road graph, route loading and progress tracking |
 | `areas/belasco_city.json` | Geofence for the city grid + ring definitions (via points) |
 | `routes/` | Planned routes (dense centerline), written by `plan_ring` |
-| `configs/mapping_rig.yaml` | Sensor rig: forward stereo pair (+ depth), 5 surround cameras, 64-beam LiDAR |
+| `configs/mapping_rig.yaml` | Default sensor rig: forward stereo pair (left eye + depth), 64-beam LiDAR |
+| `configs/mapping_rig_surround.yaml` | Same plus 5 surround cameras (~2x storage and render time) |
 | `tools/` | Command-line scripts (below) |
 | `tests/` | Offline unit tests |
 

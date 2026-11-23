@@ -1,4 +1,8 @@
 # Mapping-run rig for offline SLAM over a planned ring (tools/record_ring.py).
+# Default rig: what stereo / RGB-D SLAM and its evaluation need, nothing more.
+# The full rig with 5 surround cameras is mapping_rig_surround.yaml
+# (record_ring --config configs/mapping_rig_surround.yaml); it costs ~2x the
+# storage and render time.
 #
 # Harness YAML format (beamng_harness.config), so recorded sessions open with
 # beamng_harness.dataset.RecordedSession and export with export-colmap.
@@ -8,14 +12,12 @@
 #   cam_stereo_left / cam_stereo_right  forward stereo pair, 0.54 m baseline
 #                                        (KITTI-like). Identical intrinsics, parallel
 #                                        axes -> rectified stereo for ORB-SLAM3 etc.
-#                                        The left eye also renders depth (ground truth
-#                                        for the RGB-D variant and for evaluation).
-#   cam_front_left / cam_front_right    +-55 deg, overlap the forward pair
-#   cam_back, cam_back_left/right       rear surround (180, +-110 deg)
+#                                        The left eye also renders depth
+#                                        (meters = value * far; RGB-D variant + evaluation).
 #   lidar_top                           geometry ground truth for map evaluation
 #
 # scenario.spawn / ai_mode are unused: the recorder spawns on the route and
-# drives it with waypoints.
+# drives it itself.
 
 beamng:
   home: null               # null -> avmap.config.BNG_HOME (BNG_HOME env var overrides)
@@ -48,36 +50,6 @@ rig:
       resolution: [1280, 720]
       fov_y_deg: 60
       near_far_planes: [0.1, 200.0]
-      render_depth: false
-    - name: cam_front_left
-      pos: [0.6, -0.8, 1.5]
-      dir: [0.8192, -0.5736, 0.0]    # +55 deg
-      resolution: [1280, 720]
-      fov_y_deg: 60
-      render_depth: false
-    - name: cam_front_right
-      pos: [-0.6, -0.8, 1.5]
-      dir: [-0.8192, -0.5736, 0.0]   # -55 deg
-      resolution: [1280, 720]
-      fov_y_deg: 60
-      render_depth: false
-    - name: cam_back
-      pos: [0.0, 1.8, 1.5]
-      dir: [0.0, 1.0, 0.0]           # 180 deg
-      resolution: [1280, 720]
-      fov_y_deg: 60
-      render_depth: false
-    - name: cam_back_left
-      pos: [0.6, 0.6, 1.5]
-      dir: [0.9397, 0.3420, 0.0]     # +110 deg
-      resolution: [1280, 720]
-      fov_y_deg: 60
-      render_depth: false
-    - name: cam_back_right
-      pos: [-0.6, 0.6, 1.5]
-      dir: [-0.9397, 0.3420, 0.0]    # -110 deg
-      resolution: [1280, 720]
-      fov_y_deg: 60
       render_depth: false
   lidar:
     name: lidar_top
