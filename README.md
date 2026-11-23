@@ -16,6 +16,7 @@ The longer-term collection plan is in [beamng_data_collection.md](beamng_data_co
 | `routes/` | Planned routes (dense centerline), written by `plan_ring` |
 | `configs/mapping_rig.yaml` | Default sensor rig: forward stereo pair (left eye + depth), 64-beam LiDAR |
 | `configs/mapping_rig_surround.yaml` | Same plus 5 surround cameras (~2x storage and render time) |
+| `slam/orbslam3/` | Dockerfile for headless ORB-SLAM3 v1.0 |
 | `tools/` | Command-line scripts (below) |
 | `tests/` | Offline unit tests |
 
@@ -36,11 +37,18 @@ python -m tools.record_ring --route belasco_city_perimeter                     #
 
 python -m tools.check_session          # verify the newest session (files, timing, depth vs LiDAR)
 
+# Offline SLAM (Docker Desktop running)
+python -m tools.export_slam                       # -> data/slam/<session>: KITTI stereo, TUM RGB-D, GT, settings
+docker build -t avmap/orbslam3 slam/orbslam3      # once, ~20-40 min
+python -m tools.run_orbslam --mode stereo         # or --mode rgbd; ~5 min for the full ring
+python -m tools.eval_slam --mode stereo           # ATE, drift, elevation, loop closures -> eval.json/png
+
 python -m pytest tests
 ```
 
-Plots go to `outputs/`, recordings to `data/sessions/<name>/` (both gitignored).
-Sessions use the harness layout, so its replay and COLMAP export work on them.
+Plots go to `outputs/`, recordings to `data/sessions/<name>/`, SLAM exports and results to
+`data/slam/<session>/` (all gitignored). Sessions use the harness layout, so its replay works
+on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see Status).
 
 ## Status
 
