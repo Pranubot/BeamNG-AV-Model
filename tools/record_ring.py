@@ -138,11 +138,34 @@ def build_path_script(route: PlannedRoute, start_index: int, length_m: float, ca
     return [first] + [{**xyz(p[:3]), "r": float(p[3])} for p in line]
 
 
-def start_path_driver(ego: Vehicle, route: PlannedRoute, args: argparse.Namespace, goal: float) -> dict:
+AI_MAP_WAIT_S = 1.0  # let the real navgraph requested by set_mode arrive before the script replaces it
+AI_ENGAGE_TIMEOUT_S = 3.0
+
+
+def ai_is_driving(electrics: dict, idle_steering: float, tol: float = 0.05) -> bool:
+    # The AI is in control once it applies throttle/brake or moves the wheel.
+    return (electrics.get("throttle_input", 0.0) > tol or electrics.get("brake_input", 0.0) > tol
+            or abs(electrics.get("steering_input", 0.0) - idle_steering) > tol)
+
+
+def start_path_driver(bng: BeamNGpy, ego: Vehicle, route: PlannedRoute, args: argparse.Namespace,
+                      goal: float, steps_per_second: int) -> dict:
     # Free BeamNGWaypoints are snapped to the nearest navgraph node and routed
     # node-to-node (lua/ge/map.lua), which near junctions can pick a cross street
     # and make the AI turn around. A script path has no snapping and no route
     # choices; the AI keeps its own speed planning under the route speed limit.
+    #
+    # Two ai.lua quirks (0.40.6) shape the sequence:
+    # * the script branch of driveUsingPath sets mode 'manual' without setMode(),
+    #   so a disabled AI never gets its update function and never drives;
+    #   set_mode('manual') first.
+    # * setMode requests the level navgraph asynchronously; if it lands after the
+    #   script's custom map is installed, updateGFX drops the route. Step until it
+    #   has arrived, then send the script (nothing re-requests the map after).
+    ego.ai.set_mode("manual")
+    bng.control.step(int(round(AI_MAP_WAIT_S * steps_per_second)), wait=True)
+    ego.sensors.poll("state", "electrics")
+    idle_steering = float(ego.sensors["electrics"].get("steering_input", 0.0))
     st = ego.sensors["state"]
     script = build_path_script(route, args.start_index, goal + PATH_TAIL_M, st["pos"], st["dir"], st["up"],
                                args.lane_fraction)
@@ -155,6 +178,17 @@ def start_path_driver(ego: Vehicle, route: PlannedRoute, args: argparse.Namespac
     )).ack("DriveUsingPath")
     log.info("path driver: %d nodes over %.0f m, lane offset %.0f%% of road width",
              len(script), goal + PATH_TAIL_M, 100 * args.lane_fraction)
+
+    chunk = max(steps_per_second // 10, 1)
+    for k in range(int(AI_ENGAGE_TIMEOUT_S * steps_per_second / chunk)):
+        bng.control.step(chunk, wait=True)
+        ego.sensors.poll("electrics")
+        if ai_is_driving(ego.sensors["electrics"], idle_steering):
+            log.info("AI engaged after %.1f s", (k + 1) * chunk / steps_per_second)
+            break
+    else:
+        raise RuntimeError(f"AI did not take control within {AI_ENGAGE_TIMEOUT_S:.0f} s of the path "
+                           "script (no throttle/brake/steering); not recording a coasting car")
     return {"path_nodes": len(script), "path_length_m": goal + PATH_TAIL_M,
             "lane_fraction": args.lane_fraction, "drive_in_lane": False}
 
@@ -311,8 +345,7 @@ def main() -> None:
         if settle_steps:
             bng.control.step(settle_steps, wait=True)
         if args.driver == "path":
-            ego.sensors.poll("state")
-            meta["ai"].update(start_path_driver(ego, route, args, goal))
+            meta["ai"].update(start_path_driver(bng, ego, route, args, goal, hcfg.capture.steps_per_second))
         else:
             ego.ai.drive_using_waypoints(
                 wp_target_list=targets, no_of_laps=1,

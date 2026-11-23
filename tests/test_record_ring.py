@@ -1,7 +1,20 @@
 import numpy as np
 
 from tests.test_route import square_ring
-from tools.record_ring import PATH_LEAD_M, build_path_script, snapshot_camera
+from tools.record_ring import PATH_LEAD_M, ai_is_driving, build_path_script, snapshot_camera
+
+
+def test_ai_is_driving_rejects_the_coasting_car_from_the_failed_pilot():
+    # 0.40.6 path-driver pilot: AI never engaged, electrics frozen at these values
+    # while the car rolled downhill into a wall.
+    coasting = {"steering_input": 0.02, "throttle_input": 0.0, "brake_input": 0.0}
+    assert not ai_is_driving(coasting, idle_steering=0.02)
+
+
+def test_ai_is_driving_accepts_throttle_brake_or_steering():
+    assert ai_is_driving({"throttle_input": 0.3}, idle_steering=0.0)
+    assert ai_is_driving({"brake_input": 0.2}, idle_steering=0.0)
+    assert ai_is_driving({"steering_input": -0.2}, idle_steering=0.02)
 
 
 def test_path_script_starts_at_car_pose_then_follows_lane_ahead():
