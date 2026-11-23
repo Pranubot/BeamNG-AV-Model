@@ -102,8 +102,10 @@ def snapshot_camera(cam) -> dict[str, bytes | None]:
     # With shared memory, poll_raw() returns memoryviews into buffers the
     # simulator re-renders on the next step. Copy them here, on the stepping
     # thread, so background writers cannot encode a later frame's pixels.
-    return {k: None if v is None else bytes(v) for k, v in cam.poll_raw().items()
-            if k in ("colour", "depth", "annotation")}
+    # Streams the camera does not render come back as numbers, not buffers.
+    raw = cam.poll_raw()
+    return {k: bytes(v) if isinstance(v, (bytes, bytearray, memoryview)) else None
+            for k, v in ((k, raw.get(k)) for k in ("colour", "depth", "annotation"))}
 
 
 def save_png(rgba: bytes, w: int, h: int, path: Path) -> None:

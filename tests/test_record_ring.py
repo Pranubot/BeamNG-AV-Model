@@ -35,3 +35,15 @@ def test_snapshot_returns_plain_bytes_and_keeps_missing_streams_none():
     assert snap["annotation"] is None
     # Decodable the way the writers use it.
     assert np.frombuffer(snap["depth"], dtype=np.uint8).size == 16
+
+
+def test_snapshot_ignores_non_buffer_values_for_streams_not_rendered():
+    # The simulator reports streams a camera does not render (no shared memory
+    # bound) as plain numbers, e.g. the buffer size, rather than data.
+    class NoDepthCamera(FakeShmemCamera):
+        def poll_raw(self) -> dict:
+            return {"colour": memoryview(self.colour), "depth": 3686400.0, "annotation": 3686400.0}
+
+    snap = snapshot_camera(NoDepthCamera())
+    assert isinstance(snap["colour"], bytes)
+    assert snap["depth"] is None and snap["annotation"] is None
