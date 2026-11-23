@@ -153,7 +153,7 @@ def main() -> None:
 
     # --- scenario: ego on the route, waypoints along it ---
     b = hcfg.beamng
-    bng = BeamNGpy(b.host, b.port, home=b.home, user=b.user)
+    bng = BeamNGpy(b.host, b.port, home=b.home or cfg.BNG_HOME, user=b.user)
     bng.open(launch=b.launch)
 
     scenario = Scenario(hcfg.scenario.level, hcfg.scenario.name)

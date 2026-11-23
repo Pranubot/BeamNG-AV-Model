@@ -20,7 +20,7 @@ The longer-term collection plan is in [beamng_data_collection.md](beamng_data_co
 
 ## Usage
 
-Requires BeamNG.tech 0.38 + `beamngpy` 1.35, and
+Requires BeamNG.tech 0.40 + `beamngpy` 1.37 (protocol v1.27; 0.38/1.35 can't connect to 0.40), and
 [beamng-sensor-harness](https://github.com/Pranubot/BeamNG-Experimentation)
 installed (`pip install -e`). Paths are set in `avmap/config.py` (or the `BNG_HOME` env var).
 

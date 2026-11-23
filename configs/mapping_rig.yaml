@@ -18,7 +18,7 @@
 # drives it with waypoints.
 
 beamng:
-  home: "C:/Users/yadav/OneDrive/Pictures/Documents/BeamNG.tech.v0.38.3.0"
+  home: null               # null -> avmap.config.BNG_HOME (BNG_HOME env var overrides)
   user: null
   host: localhost
   port: 25252

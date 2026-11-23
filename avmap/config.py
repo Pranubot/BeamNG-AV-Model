@@ -7,7 +7,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-BNG_HOME = os.environ.get("BNG_HOME", r"C:\Users\yadav\OneDrive\Pictures\Documents\BeamNG.tech.v0.38.3.0")
+BNG_HOME = os.environ.get("BNG_HOME", r"D:\BeamNG Stuff\BeamNG.tech.v0.40.6.0")
 LEVEL = os.environ.get("BNG_LEVEL", "west_coast_usa")
 
 # Zones from city.sites.json that make up the operating area.
