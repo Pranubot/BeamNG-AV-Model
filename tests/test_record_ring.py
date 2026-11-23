@@ -1,7 +1,31 @@
 import numpy as np
 
 from tests.test_route import square_ring
-from tools.record_ring import PATH_LEAD_M, ai_is_driving, build_path_script, snapshot_camera
+from tools.record_ring import (PATH_LEAD_M, ai_is_driving, build_path_script, measure_sensor_offsets,
+                               snapshot_camera, summarize_offsets)
+
+
+class FakePositionedSensor:
+    def __init__(self, world_pos):
+        self.world_pos = world_pos
+
+    def get_position(self):
+        return tuple(self.world_pos)
+
+
+def test_measured_offsets_are_vehicle_space_from_state_pos():
+    # Car at (100, 50, 10) facing +Y (north): left is -X, back is -Y.
+    state = {"pos": [100.0, 50.0, 10.0], "dir": [0.0, 1.0, 0.0], "up": [0.0, 0.0, 1.0]}
+    cam = FakePositionedSensor([99.62, 49.0, 11.3])  # 0.38 left, 1.0 back, 1.3 up
+    off = measure_sensor_offsets({"cam": cam}, state)["cam"]
+    np.testing.assert_allclose(off, [0.38, 1.0, 1.3], atol=1e-9)
+
+
+def test_summarize_offsets_reports_median_and_spread():
+    samples = [{"cam": [0.6, 0.1, 1.3]}, {"cam": [0.61, 0.1, 1.3]}, {"cam": [0.6, 0.12, 1.3]}]
+    s = summarize_offsets(samples)["cam"]
+    assert s["offset_vehicle"] == [0.6, 0.1, 1.3]
+    assert s["samples"] == 3 and abs(s["max_deviation_m"] - 0.02) < 1e-9
 
 
 def test_ai_is_driving_rejects_the_coasting_car_from_the_failed_pilot():

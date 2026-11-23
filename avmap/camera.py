@@ -35,6 +35,14 @@ def vehicle_axes(fwd, up) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return f, np.cross(u, f), u
 
 
+def to_vehicle_frame(world_point, ego_pos, ego_dir, ego_up) -> np.ndarray:
+    # World point -> BeamNG vehicle-space offset (+X left, -Y forward, +Z up)
+    # from the ego state position; the inverse of camera_pose's mount placement.
+    f, left, u = vehicle_axes(ego_dir, ego_up)
+    d = np.asarray(world_point, dtype=float) - np.asarray(ego_pos, dtype=float)
+    return np.array([d @ left, -(d @ f), d @ u])
+
+
 def camera_pose(ego_pos, ego_dir, ego_up, mount_pos, mount_dir=(0.0, -1.0, 0.0)) -> CameraPose:
     # World pose of a camera mounted at `mount_pos` looking along `mount_dir`
     # (both vehicle space). Mount up is taken as vehicle +Z.

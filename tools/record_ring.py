@@ -47,6 +47,7 @@ from beamng_harness.config import load_config
 from beamng_harness.rig import SensorRig
 
 from avmap import config as cfg
+from avmap.camera import to_vehicle_frame
 from avmap.route import PlannedRoute, RouteTracker
 
 log = logging.getLogger("record_ring")
@@ -80,6 +81,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--off-route", type=float, default=12.0, help="abort if this far from the route...")
     p.add_argument("--off-route-seconds", type=float, default=3.0, help="...for this long")
     p.add_argument("--writers", type=int, default=6, help="background threads writing files")
+    p.add_argument("--extrinsics-every", type=int, default=50,
+                   help="measure sensor world positions every N frames (and at frame 0)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args()
 
@@ -191,6 +194,28 @@ def start_path_driver(bng: BeamNGpy, ego: Vehicle, route: PlannedRoute, args: ar
                            "script (no throttle/brake/steering); not recording a coasting car")
     return {"path_nodes": len(script), "path_length_m": goal + PATH_TAIL_M,
             "lane_fraction": args.lane_fraction, "drive_in_lane": False}
+
+
+def measure_sensor_offsets(sensors: dict, state: dict) -> dict[str, list[float]]:
+    # Sensor world positions as reported by the simulator, expressed as
+    # vehicle-space offsets from the ego state position. The configured mounts
+    # are not relative to state["pos"] (0.40.6 pilot: ~1.2 m apart), so these
+    # measured offsets are the extrinsics to use with the recorded ego pose.
+    return {name: [round(float(x), 4) for x in to_vehicle_frame(s.get_position(), state["pos"],
+                                                                  state["dir"], state["up"])]
+            for name, s in sensors.items()}
+
+
+def summarize_offsets(samples: list[dict[str, list[float]]]) -> dict:
+    # Median vehicle-space offset per sensor plus its spread over the run
+    # (a rigid mount should vary by millimetres).
+    out = {}
+    for name in samples[0] if samples else []:
+        arr = np.array([s[name] for s in samples if name in s])
+        out[name] = {"offset_vehicle": np.median(arr, axis=0).round(4).tolist(),
+                     "max_deviation_m": float(np.abs(arr - np.median(arr, axis=0)).max().round(4)),
+                     "samples": int(len(arr))}
+    return out
 
 
 def save_png(rgba: bytes, w: int, h: int, path: Path) -> None:
@@ -312,6 +337,7 @@ def main() -> None:
     writer = Writer(args.writers)
     frames_file = (out / "frames.jsonl").open("w", encoding="utf-8")
     termination, frame = "unknown", 0
+    offset_samples: list[dict[str, list[float]]] = []
     t_wall0 = time.monotonic()
     try:
         for c in hcfg.rig.cameras:
@@ -401,6 +427,10 @@ def main() -> None:
                     record.setdefault("missing", []).append("lidar")
                 else:
                     record["lidar_points"] = save_points(pc, out / "lidar" / f"{stem}.npz")
+            if args.extrinsics_every and frame % args.extrinsics_every == 0:
+                sensors = {**cams, **({lidar.name: lidar} if lidar is not None else {})}
+                record["sensor_offsets"] = measure_sensor_offsets(sensors, st)
+                offset_samples.append(record["sensor_offsets"])
             frames_file.write(json.dumps(record) + "\n")
             frame += 1
 
@@ -444,6 +474,12 @@ def main() -> None:
             "travelled_m": round(tracker.travelled, 1) if "tracker" in locals() else 0.0,
         })
         (out / "metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        if offset_samples:
+            (out / "extrinsics.json").write_text(json.dumps({
+                "description": "measured sensor positions (Sensor.get_position, world space) as "
+                               "vehicle-space offsets from ego state pos: +X left, -Y forward, +Z up",
+                "sensors": summarize_offsets(offset_samples),
+            }, indent=2), encoding="utf-8")
         log.info("%s after %d frames (%.0f s wall) -> %s", termination, frame, wall, out)
         try:
             ego.ai.set_mode("disabled")

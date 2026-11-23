@@ -1,7 +1,15 @@
 import numpy as np
 import pytest
 
-from avmap.camera import camera_pose, depth_to_meters, project
+from avmap.camera import camera_pose, depth_to_meters, project, to_vehicle_frame
+
+
+def test_to_vehicle_frame_inverts_mount_placement_on_a_pitched_yawed_car():
+    pos, fwd = np.array([5.0, -3.0, 120.0]), np.array([0.6, 0.78, -0.17])  # heading NE, downhill
+    up = np.array([0.0, 0.2, 1.0])
+    mount = np.array([0.27, -1.0, 1.55])
+    pose = camera_pose(pos, fwd, up, mount)
+    np.testing.assert_allclose(to_vehicle_frame(pose.center, pos, fwd, up), mount, atol=1e-12)
 
 K = dict(fx=500.0, fy=500.0, cx=320.0, cy=240.0)
 
