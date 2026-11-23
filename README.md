@@ -43,7 +43,9 @@ Sessions use the harness layout, so its replay and COLMAP export work on them.
 
 - [x] Area + perimeter ring planned offline (2.2 km, clockwise)
 - [x] Ring recorder written (deterministic stepping, measured sim time, raw float depth)
-- [ ] Pilot run in the simulator: check spawn, AI pickup, sync, throughput
+- [x] Pilot run in the simulator (0.40.6, 100 frames, all sensors): spawn and AI pickup OK,
+      0.25x realtime (full lap ~22 min wall). Found and fixed a camera shared-memory race
+- [ ] Re-run pilot after the race fix; verify image/pose sync, then full lap
 - [ ] Depth encoding calibrated against LiDAR
 - [ ] Export to SLAM formats (TUM/EuRoC), run SLAM offline
 - [ ] Evaluate trajectory/elevation/map against ground truth

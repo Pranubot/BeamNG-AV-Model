@@ -98,6 +98,14 @@ class Writer:
         self.pool.shutdown()
 
 
+def snapshot_camera(cam) -> dict[str, bytes | None]:
+    # With shared memory, poll_raw() returns memoryviews into buffers the
+    # simulator re-renders on the next step. Copy them here, on the stepping
+    # thread, so background writers cannot encode a later frame's pixels.
+    return {k: None if v is None else bytes(v) for k, v in cam.poll_raw().items()
+            if k in ("colour", "depth", "annotation")}
+
+
 def save_png(rgba: bytes, w: int, h: int, path: Path) -> None:
     arr = np.frombuffer(rgba, dtype=np.uint8)
     arr = arr.reshape(h, w, 4)[:, :, :3] if arr.size == w * h * 4 else arr.reshape(h, w, 3)
@@ -276,7 +284,7 @@ def main() -> None:
                 "actors": [],
             }
             for cname, cam in cams.items():
-                raw = cam.poll_raw()
+                raw = snapshot_camera(cam)
                 w, h = cam_cfg[cname].resolution
                 if raw.get("colour") is None:
                     record.setdefault("missing", []).append(f"{cname}/colour")
@@ -347,7 +355,11 @@ def main() -> None:
             bng.control.resume()
         except Exception:
             log.warning("cleanup failed", exc_info=True)
-        bng.close()
+        # Only quit a simulator this script launched; leave a running one open for the next run.
+        if bng.process is None:
+            bng.disconnect()
+        else:
+            bng.close()
 
 
 if __name__ == "__main__":
