@@ -127,6 +127,13 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       520-684 m, left and right turns each); the SE avenue band split into val (1 route, 336 m) and
       test (2 routes, 316-452 m). Coverage counts road directions (reverse = separate). No road shared
       across splits; holdout is thin (~1.4 km of 4.7 km)
+- [x] Pilot 2 (`data/stage1/pilot2`, all 9 routes): every episode arrived, all hard checks passed,
+      every planned junction commanded, 85-98% valid, 30 km/h, 0.44x realtime, ~0.7 MB/frame. But
+      every car spawned mirrored (yaw = 180 deg - intended; up to facing backwards) and spent its
+      first 3-9 s turning around, which showed up as off_route / episode_start frames. BeamNG's
+      rot_quat is the inverse of the usual rotation (forward = q^-1 * (0,-1,0), exact on 6103
+      frames); the mapping ring hid it by starting due north. Spawn fixed; routes may no longer start
+      within 40 m of a junction or end within 20 m of one (train_06, test_02 replaced)
 - [x] Collector (`tools/collect`): 640×480 centre camera + depth rendered synchronously, AI on the
       lane-offset path, per-frame telemetry (Parquet) with commands, signed lane offset, exclusion
       reasons/`label_valid`/`keep`, WebDataset shards (png, uint16 depth png, json), meta.json with

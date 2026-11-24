@@ -69,13 +69,15 @@ class PlannedRoute:
     def spawn_pose(self, i: int = 0, lane_offset: float = 2.0, lift: float = 0.8):
         # Position on the route shifted `lane_offset` m to the right of the
         # centerline, and the BeamNG rot_quat (x, y, z, w) facing along the route.
-        # BeamNG vehicles face -Y at identity, hence the +90 deg.
+        # BeamNG vehicles face -Y at identity, hence the +90 deg. BeamNG's
+        # rot_quat is the inverse of the usual rotation (forward = q^-1 * (0,-1,0),
+        # measured on pilot2 telemetry), so the yaw rotation is negated.
         yaw = self.heading(i)
         right = np.array([math.sin(yaw), -math.cos(yaw)])
         x, y = self.points[i, :2] + lane_offset * right
         z = self.points[i, 2] + lift
         theta = yaw + math.pi / 2
-        return (float(x), float(y), float(z)), (0.0, 0.0, math.sin(theta / 2), math.cos(theta / 2))
+        return (float(x), float(y), float(z)), (0.0, 0.0, -math.sin(theta / 2), math.cos(theta / 2))
 
 
 class RouteTracker:

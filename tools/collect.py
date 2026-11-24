@@ -271,7 +271,9 @@ class Episode:
                                  "exit_m after the junction", "maneuvers": self.route.raw["maneuvers"]},
             "keep_codes": KEEP_CODES, "keep_priority": list(KEEP_PRIORITY),
             "conventions": {
-                "world": "BeamNG right-handed, Z up, metres", "quaternion": "x, y, z, w (BeamNG rot_quat)",
+                "world": "BeamNG right-handed, Z up, metres", "quaternion": "x, y, z, w (BeamNG state.rotation); BeamNG convention: forward = "
+                              "q^-1 * (0,-1,0), i.e. q is the inverse of the usual body-to-world rotation "
+                              "(use the conjugate with scipy/numpy-quaternion); dir_* / up_* are given directly",
                 "sim_time": "sim_step / steps_per_second (exact); timer_time is the raw Timer reading",
                 "lateral_m": "signed offset from the route centreline, positive right of travel",
                 "accel": "vehicle frame from central differences; lateral positive left, gravity not removed",

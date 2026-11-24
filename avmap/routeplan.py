@@ -163,6 +163,19 @@ def build_candidate(graph: RoadGraph, nodes: list[int], spacing: float, approach
                      directed_traversals(nodes, route.road_ids))
 
 
+START_MARGIN_M = 10.0  # beyond the command approach before the first junction
+END_CLEAR_M = 20.0  # last junction at least this far before the route end
+
+
+def clear_ends(maneuvers: list[Maneuver], length: float, approach_m: float) -> bool:
+    # The episode must not start inside a junction's command window (the plan
+    # excludes starts inside junctions) nor end in the middle of one.
+    if not maneuvers:
+        return True
+    return (maneuvers[0].junction_m >= approach_m + START_MARGIN_M
+            and maneuvers[-1].junction_m <= length - END_CLEAR_M)
+
+
 def generate_routes(graph: RoadGraph, rng: np.random.Generator, n_routes: int, min_len: float, max_len: float,
                     min_turns: int, spacing: float = 2.0, approach_m: float = 30.0, exit_m: float = 5.0,
                     tries: int = 400) -> list[Candidate]:
@@ -181,7 +194,8 @@ def generate_routes(graph: RoadGraph, rng: np.random.Generator, n_routes: int, m
         cmds = [m.command for m in c.maneuvers]
         turns = cmds.count("left") + cmds.count("right")
         both = "left" in cmds and "right" in cmds
-        if min_len <= c.length <= max_len and turns >= min_turns and (both or min_turns < 2):
+        if (min_len <= c.length <= max_len and turns >= min_turns and (both or min_turns < 2)
+                and clear_ends(c.maneuvers, c.length, approach_m)):
             pool.append(c)
     chosen: list[Candidate] = []
     covered: set[str] = set()

@@ -64,3 +64,14 @@ def test_directed_traversals_distinguish_road_directions():
     assert directed_traversals(nodes, owners) == {"A:+", "B:-"}
     assert directed_traversals([5, 4, 3], ["A", "A", "A"]) == {"A:-"}
     assert directed_traversals([1, 50, 2], ["A", "junction", "C"]) == set()
+
+
+def test_clear_ends_rejects_starts_and_ends_inside_junctions():
+    from avmap.routeplan import clear_ends
+    def man(j):
+        return Maneuver(junction_m=j, start_m=j - 30, end_m=j + 5, command="left", turn_deg=90.0)
+    assert clear_ends([man(60.0), man(300.0)], 400.0, 30.0)
+    assert not clear_ends([man(6.0), man(300.0)], 400.0, 30.0)    # pilot2 train_06: junction 6 m in
+    assert not clear_ends([man(18.0)], 400.0, 30.0)                # pilot2 test_02
+    assert not clear_ends([man(60.0), man(390.0)], 400.0, 30.0)   # ends mid-turn
+    assert clear_ends([], 400.0, 30.0)

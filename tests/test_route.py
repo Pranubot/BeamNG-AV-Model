@@ -28,14 +28,22 @@ def quat_rotate(q, v):
     return 2 * np.dot(u, v) * u + (w * w - np.dot(u, u)) * v + 2 * w * np.cross(u, v)
 
 
-@pytest.mark.parametrize("start", [0, 60, 120])
+def conjugate(q):
+    x, y, z, w = q
+    return (-x, -y, -z, w)
+
+
+@pytest.mark.parametrize("start", [0, 25, 60, 120, 160])  # headings 0, 90, 180 and -90 deg on the square
 def test_spawn_faces_along_route_and_sits_right_of_center(start):
     r = square_ring()
     pos, q = r.spawn_pose(start, lane_offset=2.0)
     yaw = r.heading(start)
     fwd = np.array([math.cos(yaw), math.sin(yaw), 0.0])
-    # BeamNG vehicle forward is -Y in vehicle space.
-    np.testing.assert_allclose(quat_rotate(q, [0, -1, 0]), fwd, atol=1e-9)
+    # BeamNG convention, measured on 6103 frames of pilot2 (state.rotation vs
+    # state.dir, 0.00 deg error): vehicle forward = q^-1 applied to (0, -1, 0).
+    # Using q itself spawned cars mirrored (yaw 180 - intended); the mapping
+    # ring hid it because its start heads due north.
+    np.testing.assert_allclose(quat_rotate(conjugate(q), [0, -1, 0]), fwd, atol=1e-9)
     offset = np.array(pos[:2]) - r.points[start, :2]
     assert fwd[0] * offset[1] - fwd[1] * offset[0] < 0  # right of travel direction
     assert np.linalg.norm(offset) == pytest.approx(2.0)

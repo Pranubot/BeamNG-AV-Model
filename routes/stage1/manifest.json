@@ -81,7 +81,7 @@
   {
    "route_id": "train_06",
    "split": "train",
-   "length_m": 520.0,
+   "length_m": 584.0,
    "maneuvers": {
     "left": 2,
     "right": 1,
@@ -114,7 +114,7 @@
   {
    "route_id": "test_02",
    "split": "test",
-   "length_m": 316.0,
+   "length_m": 372.0,
    "maneuvers": {
     "left": 1,
     "right": 0,
