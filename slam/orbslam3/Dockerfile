@@ -9,11 +9,12 @@
 #   * -std=c++11 -> c++14 (Sophus / Pangolin headers need it with gcc 9)
 #   * stereo_kitti / rgbd_tum: viewer off (no display in the container)
 #   * stereo_kitti: save the trajectory in TUM format (timestamps) instead of KITTI
-#   * Settings operator<<: skip printing camera 2 when there is none. A
-#     "Rectified" stereo pair has no originalCalib2_, and v1.0 dereferences it
-#     unconditionally -> segfault right after loading settings (also hits
-#     upstream's own KITTI stereo example). Only the first of the two identical
-#     stereo checks in Settings.cc is the camera 2 print.
+#   * Settings: a "Rectified" stereo pair has no camera 2, but v1.0 leaves the
+#     camera pointers uninitialized (Settings.h) and operator<< dereferences
+#     originalCalib2_ unconditionally -> segfault right after loading settings
+#     (also hits upstream's own KITTI stereo example). Initialize the pointers to
+#     nullptr and skip the camera 2 print when it is null (first of the two
+#     identical stereo checks in Settings.cc).
 FROM ubuntu:20.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -43,6 +44,10 @@ RUN sed -i 's/find_package(OpenCV 4.4)/find_package(OpenCV 4.2)/' CMakeLists.txt
     && sed -i '0,/if(settings.sensor_ == System::STEREO || settings.sensor_ == System::IMU_STEREO){/s//if((settings.sensor_ == System::STEREO || settings.sensor_ == System::IMU_STEREO) \&\& settings.originalCalib2_){/' \
         src/Settings.cc \
     && test "$(grep -c 'IMU_STEREO) && settings.originalCalib2_){' src/Settings.cc)" = 1 \
+    && sed -i -e 's/GeometricCamera\* calibration1_, \*calibration2_;/GeometricCamera* calibration1_ = nullptr, *calibration2_ = nullptr;/' \
+              -e 's/GeometricCamera\* originalCalib1_, \*originalCalib2_;/GeometricCamera* originalCalib1_ = nullptr, *originalCalib2_ = nullptr;/' \
+        include/Settings.h \
+    && test "$(grep -c 'Calib.*= nullptr\|calibration.*= nullptr' include/Settings.h)" = 2 \
     && grep -q 'STEREO,false' Examples/Stereo/stereo_kitti.cc \
     && grep -q 'RGBD,false' Examples/RGB-D/rgbd_tum.cc \
     && grep -q 'SaveTrajectoryTUM("CameraTrajectory.txt")' Examples/Stereo/stereo_kitti.cc
