@@ -5,7 +5,7 @@
     python -m tools.run_orbslam data/slam/<session> --mode rgbd
 
 Results go to <export>/results/<mode>/: CameraTrajectory.txt (TUM, every
-tracked frame), KeyFrameTrajectory.txt (TUM, keyframes) and orbslam.log.
+tracked frame), KeyFrameTrajectory.txt (TUM, keyframes; rgbd only) and orbslam.log.
 The examples never run faster than the recorded 10 Hz, and slower when tracking
 can't keep up: at 1280x720 with 3000 features under Docker Desktop the full ring
 (2925 frames) takes well over the ~5 min of driving.
@@ -33,7 +33,8 @@ COMMANDS = {
     "rgbd": [f"{ROOT}/Examples/RGB-D/rgbd_tum", VOCAB, "/data/settings_rgbd.yaml", "/data/rgbd",
              "/data/rgbd/associations.txt"],
 }
-OUTPUTS = ("CameraTrajectory.txt", "KeyFrameTrajectory.txt")
+# stereo_kitti saves only the per-frame trajectory; rgbd_tum also saves keyframes.
+OUTPUTS = {"stereo": ("CameraTrajectory.txt",), "rgbd": ("CameraTrajectory.txt", "KeyFrameTrajectory.txt")}
 
 
 def parse_args() -> argparse.Namespace:
@@ -79,7 +80,7 @@ def main() -> int:
     log.info("running ORB-SLAM3 %s on %s", args.mode, export.name)
     with (results / "orbslam.log").open("w", encoding="utf-8") as fh:
         proc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT)
-    missing = [o for o in OUTPUTS if not (results / o).exists()]
+    missing = [o for o in OUTPUTS[args.mode] if not (results / o).exists()]
     tail = (results / "orbslam.log").read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
     log.info("\n".join(tail))
     if proc.returncode != 0 or missing:
