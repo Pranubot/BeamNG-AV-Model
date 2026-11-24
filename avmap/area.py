@@ -28,6 +28,7 @@ class Area:
     geofence: np.ndarray  # Nx2 polygon, world XY
     rings: dict[str, Ring] = field(default_factory=dict)
     description: str = ""
+    splits: dict[str, np.ndarray] = field(default_factory=dict)  # split name -> region polygon
 
     @classmethod
     def load(cls, name: str) -> "Area":
@@ -39,8 +40,9 @@ class Area:
             k: Ring(k, np.asarray(v["vias"], dtype=float), v.get("closed", True), v.get("description", ""))
             for k, v in raw.get("rings", {}).items()
         }
+        splits = {k: np.asarray(v, dtype=float) for k, v in raw.get("splits", {}).items() if k != "description"}
         return cls(raw["name"], raw["level"], np.asarray(raw["geofence"], dtype=float), rings,
-                   raw.get("description", ""))
+                   raw.get("description", ""), splits)
 
     def bounds(self, margin: float = 0.0) -> tuple[float, float, float, float]:
         (xmin, ymin), (xmax, ymax) = self.geofence.min(0), self.geofence.max(0)

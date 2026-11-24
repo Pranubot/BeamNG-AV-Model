@@ -1,0 +1,135 @@
+{
+ "version": 1,
+ "created": "2026-11-23",
+ "area": "belasco_city",
+ "level": "west_coast_usa",
+ "seed": 1,
+ "params": {
+  "area": "belasco_city",
+  "seed": 1,
+  "train": 6,
+  "val": 2,
+  "test": 2,
+  "min_len": 500.0,
+  "min_len_holdout": 400.0,
+  "min_drivability": 0.3,
+  "max_len": 1400.0,
+  "min_turns": 2,
+  "approach": 30.0,
+  "exit": 5.0,
+  "speed_kph": 30.0,
+  "out": "stage1"
+ },
+ "routes": [
+  {
+   "route_id": "train_01",
+   "split": "train",
+   "length_m": 916.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 2,
+    "straight": 5
+   },
+   "roads": 12
+  },
+  {
+   "route_id": "train_02",
+   "split": "train",
+   "length_m": 752.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 2,
+    "straight": 4
+   },
+   "roads": 12
+  },
+  {
+   "route_id": "train_03",
+   "split": "train",
+   "length_m": 830.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 9
+  },
+  {
+   "route_id": "train_04",
+   "split": "train",
+   "length_m": 652.0,
+   "maneuvers": {
+    "left": 3,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 9
+  },
+  {
+   "route_id": "train_05",
+   "split": "train",
+   "length_m": 578.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "train_06",
+   "split": "train",
+   "length_m": 544.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 4
+   },
+   "roads": 9
+  },
+  {
+   "route_id": "val_01",
+   "split": "val",
+   "length_m": 800.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 3,
+    "straight": 4
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "val_02",
+   "split": "val",
+   "length_m": 522.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 3,
+    "straight": 4
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "test_01",
+   "split": "test",
+   "length_m": 576.0,
+   "maneuvers": {
+    "left": 4,
+    "right": 2,
+    "straight": 3
+   },
+   "roads": 15
+  },
+  {
+   "route_id": "test_02",
+   "split": "test",
+   "length_m": 558.0,
+   "maneuvers": {
+    "left": 3,
+    "right": 3,
+    "straight": 5
+   },
+   "roads": 13
+  }
+ ]
+}

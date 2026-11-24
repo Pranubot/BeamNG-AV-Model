@@ -10,6 +10,12 @@
     [-705, 90],
     [-950, 320]
   ],
+  "splits": {
+    "description": "Disjoint regions for the stage-1 route dataset (corridor holdout). A road belongs to the region holding the majority of its length, so no road is shared across splits. train = the Belasco geofence; val = the diagonal grid continuing south of it; test = the Hot Rolled industrial grid ~1.5 km southwest (unseen district). East Belasco/dockyards were too fragmented (~0.7 km connected).",
+    "train": [[-945, 895], [-470, 895], [-410, 720], [-270, 535], [-705, 90], [-950, 320]],
+    "val": [[-960, 290], [-712, 70], [-460, 320], [-380, 240], [-380, -200], [-960, -200]],
+    "test": [[-1620, -980], [-1450, -1120], [-1180, -860], [-1350, -700]]
+  },
   "rings": {
     "perimeter": {
       "description": "Clockwise loop on the outermost streets; right-hand traffic makes every corner a right turn. Vias sit mid-block on the intended road so snapping cannot pick a side street.",
