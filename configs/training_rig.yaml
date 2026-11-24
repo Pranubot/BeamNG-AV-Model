@@ -1,0 +1,46 @@
+# Stage-1 training rig (tools/collect.py): one forward centre camera with depth.
+#
+# 640x480 (4:3) is 2x the plan's 320x240 capture so crop/resize stays a loader
+# decision; the model trains at 224x224. Vertical FOV 60 deg (~75 deg horizontal)
+# keeps the road edges and kerbs in view; revisit after the pilot.
+# Depth is rendered on the same camera (aux target), far plane 200 m, encoded in
+# the shards as uint16 PNG at 500 units/m (avmap.episode).
+#
+# Harness YAML format (beamng_harness.config). Mounts are in BeamNG vehicle space
+# (+X left, -Y forward, +Z up) but are NOT offsets from the ego state pos: the
+# collector measures the camera's real offset into each episode's meta.json.
+
+beamng:
+  home: null               # null -> avmap.config.BNG_HOME (BNG_HOME env var overrides)
+  user: null
+  host: localhost
+  port: 25252
+  launch: true
+
+scenario:
+  level: west_coast_usa
+  name: stage1
+  vehicle_model: etk800
+  traffic: 0
+  ai_mode: disabled
+  ai_speed_kph: 30
+
+rig:
+  shared_memory: false     # cameras are rendered on request (ad-hoc), not streamed
+  cameras:
+    - name: cam_center
+      pos: [0.0, -1.0, 1.55]
+      dir: [0.0, -1.0, 0.0]
+      resolution: [640, 480]
+      fov_y_deg: 60
+      near_far_planes: [0.1, 200.0]
+      render_depth: true
+  lidar: null
+
+capture:
+  hz: 10
+  steps_per_second: 60
+  num_frames: 0            # unused: an episode ends on arrival, abort or --max-frames
+  warmup_seconds: 0
+  output_dir: data/stage1
+  session_name: null

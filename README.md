@@ -37,6 +37,11 @@ python -m tools.record_ring --route belasco_city_perimeter                     #
 
 python -m tools.check_session          # verify the newest session (files, timing, depth vs LiDAR, stereo sync)
 
+# Stage 1 training data (routes with junction commands, clean expert driving)
+python -m tools.plan_routes                                   # offline: routes/stage1/*.json + outputs/stage1_routes.png
+python -m tools.collect --routes train_01 val_01 test_01      # in the simulator: one episode per route
+python -m tools.check_episodes                                # shards vs telemetry, timing, validity, commands
+
 # Offline SLAM (Docker Desktop running)
 python -m tools.export_slam                       # -> data/slam/<session>: KITTI stereo, TUM RGB-D, GT, settings
 docker build -t avmap/orbslam3 slam/orbslam3      # once, ~20-40 min
@@ -109,4 +114,18 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       Stereo went from 86 m / scale 1.37 (unsynchronized lap) to 1.0 m. RGB-D is unchanged from
       the old lap (2.0 m) and carries a 0.6% scale error not explained by the depth calibration
       (199.9 vs 200 m/unit); not investigated
-- [ ] Evaluate trajectory/elevation/map against ground truth
+- [x] Evaluate trajectory/elevation/map against ground truth (`tools/eval_slam`, `tools/fuse_map`)
+
+### Stage 1: route-conditioned training data ([plan](beamng_data_collection.md))
+
+- [x] Routes (`routes/stage1`, seed 1): 6 train / 2 val / 2 test, 522–916 m, every route with left and
+      right junctions. Splits are disjoint regions (train = Belasco geofence, val = the grid south of it,
+      test = the Hot Rolled grid ~1.5 km SW); no road is shared across splits. Val is thin (two routes,
+      one corridor)
+- [x] Collector (`tools/collect`): 640×480 centre camera + depth rendered synchronously, AI on the
+      lane-offset path, per-frame telemetry (Parquet) with commands, signed lane offset, exclusion
+      reasons/`label_valid`/`keep`, WebDataset shards (png, uint16 depth png, json), meta.json with
+      versions, measured extrinsics and encodings. `tools/check_episodes` verifies a run
+- [ ] Pilot in the simulator: drive one route per split, check AI behaviour at junctions, commands,
+      validity flags, throughput and storage
+- [ ] Drive and validate all 10 routes; then the clean baseline collection

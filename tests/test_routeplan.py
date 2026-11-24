@@ -1,7 +1,13 @@
 import numpy as np
 import pytest
 
-from avmap.routeplan import Maneuver, classify_turn, cluster_indices, command_at, maneuvers_along
+from avmap.routeplan import CommandSchedule, Maneuver, classify_turn, cluster_indices, command_at, maneuvers_along
+
+
+def test_command_schedule_does_not_flicker_when_progress_steps_back():
+    sched = CommandSchedule([Maneuver(junction_m=100.0, start_m=70.0, end_m=105.0, command="right", turn_deg=-90.0)])
+    seq = [sched.update(p)[0] for p in (60, 80, 104, 106, 104, 103, 108)]  # tracker jitters back at the corner
+    assert seq == ["follow_lane", "right", "right", "follow_lane", "follow_lane", "follow_lane", "follow_lane"]
 
 
 def l_path(spacing=2.0, leg=100.0, turn="left"):

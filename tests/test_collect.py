@@ -1,0 +1,105 @@
+"""End-to-end without the simulator: a synthetic drive along a real stage-1 route
+goes through the collector's row/shard/write path and must pass check_episodes."""
+
+import argparse
+import math
+
+import numpy as np
+import pytest
+
+from beamng_harness.config import load_config
+
+from avmap import config as cfg
+from avmap.episode import ExclusionState, ShardSink, sample_json, signed_offset
+from avmap.route import RouteTracker
+from avmap.routeplan import CommandSchedule
+from tools.check_episodes import check_episode
+from tools.collect import Episode
+
+
+class FakeTimerSensors(dict):
+    pass
+
+
+def make_args(**kw):
+    base = dict(speed_kph=None, aggression=0.3, lane_fraction=0.25, settle=3.0, max_frames=None, stall_seconds=20.0,
+                off_route=12.0, off_route_seconds=3.0, extrinsics_every=100, writers=2)
+    return argparse.Namespace(**{**base, **kw})
+
+
+@pytest.fixture()
+def synthetic_episode(tmp_path):
+    hcfg = load_config(str(cfg.REPO_ROOT / "configs" / "training_rig.yaml"))
+    ep = Episode(None, hcfg, make_args(), "train_01", "synthetic", tmp_path)
+    r = ep.route
+    w, h = hcfg.rig.cameras[0].resolution
+    ep.ego = argparse.Namespace(sensors=FakeTimerSensors(timer={"time": 0.0}))
+    tracker, excl = RouteTracker(r, 0), ExclusionState()
+    schedule = CommandSchedule(ep.maneuvers)
+    sink = ShardSink(tmp_path / "shards", "synthetic", max_bytes=50_000, workers=2)
+    ep.step = 180
+    speed = 8.0
+    rgb = np.zeros((h, w, 3), np.uint8).tobytes()
+    depth = np.full((h, w), 0.05, np.float32)
+    frame = 0
+    while tracker.travelled < r.length - 15:
+        i = min(int(frame * speed * 0.1 / r.spacing), len(r.points) - 1)
+        heading = r.heading(i, 4.0)
+        right = np.array([math.sin(heading), -math.cos(heading)])
+        pos = [*(r.points[i, :2] + right * 0.25 * r.points[i, 3]), r.points[i, 2]]
+        d = [math.cos(heading), math.sin(heading), 0.0]
+        st = {"pos": pos, "dir": d, "up": [0, 0, 1], "vel": [speed * d[0], speed * d[1], 0], "rotation": [0, 0, 0, 1]}
+        el = {"steering": 0.0, "steering_input": 0.0, "throttle": 0.2, "throttle_input": 0.2, "brake": 0.0,
+              "brake_input": 0.0, "gear": "D", "rpm": 1500.0}
+        ep.step += 6
+        sim_time = ep.step / 60
+        tracker.update(pos)
+        lateral = signed_offset(pos, r.points[tracker.index], r.heading(tracker.index, 4.0))
+        target = 0.25 * r.points[tracker.index, 3]
+        command, to_j, cmd_p = schedule.update(tracker.travelled)
+        reasons = excl.update(speed, lateral, r.points[tracker.index, 3] / 2, target, 0.0, False, sim_time)
+        ep.rows.append(ep.row(frame, sim_time, 0.1 * frame, st, el, 0.0, speed, tracker, lateral, target,
+                              r.heading(tracker.index, 4.0), heading, command, to_j, reasons, [], cmd_p))
+        sink.submit(f"synthetic/{frame:06d}", lambda: {"png": _png(rgb, w, h), "depth.png": _dpng(depth),
+                                                        "json": sample_json(frame=frame)})
+        frame += 1
+    ep.shards, ep.wall, ep.ai = sink.close(), frame * 0.2, {"path_nodes": 0}
+    ep.spawn, ep.lane_offset = r.spawn_pose(0, 2.0), 2.0
+    meta = ep.write("arrived", {"run": "test"})
+    return tmp_path, meta, ep
+
+
+def _png(rgb, w, h):
+    from avmap.episode import rgb_png_bytes
+    return rgb_png_bytes(rgb, w, h)
+
+
+def _dpng(depth):
+    from avmap.episode import depth_png_bytes
+    return depth_png_bytes(depth, far=200.0)
+
+
+def test_synthetic_episode_passes_the_checker(synthetic_episode):
+    ep_dir, meta, ep = synthetic_episode
+    errors, stats = check_episode(ep_dir, n_decode=3)
+    assert errors == []
+    assert stats["frames"] == meta["frames"] > 50
+    assert stats["valid"] > 0.95  # an in-lane synthetic drive is clean apart from nothing
+    planned = {k: v for k, v in stats["planned_junctions"].items()}
+    assert stats["junctions"] == planned  # every planned junction produced its command
+    assert len(meta["shards"]) >= 2  # rolled over with the small max_bytes
+
+
+def test_checker_flags_a_missing_sample(synthetic_episode):
+    import tarfile
+    ep_dir, meta, _ = synthetic_episode
+    first = sorted((ep_dir / "shards").glob("*.tar"))[0]
+    with tarfile.open(first) as tf:
+        members = [(m, tf.extractfile(m).read()) for m in tf.getmembers()]
+    import io
+    with tarfile.open(first, "w") as tf:
+        for m, data in members:
+            if not m.name.startswith("synthetic/000003."):
+                tf.addfile(m, io.BytesIO(data))
+    errors, _ = check_episode(ep_dir, n_decode=1)
+    assert any("shard samples != telemetry" in e for e in errors)

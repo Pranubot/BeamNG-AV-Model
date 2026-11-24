@@ -87,6 +87,24 @@ def command_at(maneuvers: list[Maneuver], progress_m: float) -> tuple[str, float
     return "follow_lane", (min(upcoming) if upcoming else None)
 
 
+class CommandSchedule:
+    """Per-frame commands along a route from monotonic progress.
+
+    Route-tracker progress can step back a little at corners (the lane-offset
+    position sits between centreline points); following the furthest progress
+    reached keeps a command from flickering off and on at its window edges.
+    """
+
+    def __init__(self, maneuvers: list[Maneuver]):
+        self.maneuvers = maneuvers
+        self.progress = 0.0
+
+    def update(self, progress_m: float) -> tuple[str, float | None, float]:
+        self.progress = max(self.progress, progress_m)
+        command, dist = command_at(self.maneuvers, self.progress)
+        return command, dist, self.progress
+
+
 def roads_in_region(roads: list[Road], polygon: np.ndarray, min_inside: float = 0.5) -> list[Road]:
     # Two-way drivable roads with more than min_inside of their nodes in the
     # region. With the default majority rule a road can belong to at most one of
