@@ -98,5 +98,15 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 - [x] Full lap with ad-hoc capture `..._175210`: completed, 2925 frames, 15.9 GB, 937 s wall
       (0.31x); stereo offset +0.3 ms, depth vs LiDAR 0.1% on all 30 checked frames. Timer reads
       one physics step early on 3 frames (108, 135, 2623; pose motion confirms 0.1 s spacing)
-- [ ] ORB-SLAM3 stereo + RGB-D on `..._175210`
+- [x] **ORB-SLAM3 on the synchronized lap `..._175210` (2344 m, 85 m of climb, both 100% tracked,
+      loop closed):**
+
+      | | ATE RMSE | Sim(3) scale | drift /100 m | elevation (GT 84.79 m) | max z error |
+      |---|---|---|---|---|---|
+      | stereo | **1.00 m** (0.043%) | 1.003 | 0.38% | 84.74 m | 0.67 m |
+      | RGB-D | 1.93 m (0.082%) | 0.994 | 0.59% | 85.42 m | 0.53 m |
+
+      Stereo went from 86 m / scale 1.37 (unsynchronized lap) to 1.0 m. RGB-D is unchanged from
+      the old lap (2.0 m) and carries a 0.6% scale error not explained by the depth calibration
+      (199.9 vs 200 m/unit); not investigated
 - [ ] Evaluate trajectory/elevation/map against ground truth
