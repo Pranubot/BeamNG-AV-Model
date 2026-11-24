@@ -77,5 +77,14 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       -0.23 up) from the ego state pos, rigid to <1 mm. Full lap re-checked with them: depth vs
       LiDAR median ~1%, scale 199.4 m/unit. Residual outliers: 3–5% while yawing/pitching
       (LiDAR sweep), one straight-road frame at 5.5% (scene content, unverified)
-- [ ] Export to SLAM formats (TUM/EuRoC) using measured extrinsics, run SLAM offline
+- [x] Export for ORB-SLAM3 (KITTI stereo, TUM RGB-D, GT from measured extrinsics); Docker build
+      needed three upstream v1.0 fixes for rectified stereo (see `slam/orbslam3/Dockerfile`)
+- [x] **ORB-SLAM3 RGB-D on the full lap: ATE RMSE 2.0 m over 2344 m (0.086%), scale 0.994,
+      drift 0.69%/100 m, elevation 85.9 m vs 84.8 m GT (max error 0.87 m), 100% tracked, loop
+      closed.** Error steps up slightly at each corner (rotation)
+- [ ] ORB-SLAM3 stereo on the same lap: shape and loop closure right, but uniformly scaled 0.73
+      (ATE 86 m; first map only 98 points vs 2537 for RGB-D). Images and settings verified
+      (SGBM disparity gives fx·b ≈ 336 = 0.54 m × 623.5 px; ORB-SLAM3 computes the same bf), so
+      the fault is in ORB-SLAM3's sparse stereo matching on this data — suspected false matches
+      on repetitive facades biased toward large disparity. Not yet confirmed
 - [ ] Evaluate trajectory/elevation/map against ground truth
