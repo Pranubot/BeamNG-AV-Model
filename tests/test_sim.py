@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from tests.test_route import square_ring
-from tools.record_ring import (PATH_LEAD_M, ai_is_driving, build_path_script, capture_adhoc, measure_sensor_offsets,
-                               snapshot_camera, summarize_offsets)
+from avmap.sim import (PATH_LEAD_M, ai_is_driving, build_path_script, capture_adhoc, measure_sensor_offsets,
+                        snapshot_camera, summarize_offsets)
 
 
 class FakeAdHocCamera:
