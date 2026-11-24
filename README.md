@@ -118,10 +118,15 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 
 ### Stage 1: route-conditioned training data ([plan](beamng_data_collection.md))
 
-- [x] Routes (`routes/stage1`, seed 1): 6 train / 2 val / 2 test, 522–916 m, every route with left and
-      right junctions. Splits are disjoint regions (train = Belasco geofence, val = the grid south of it,
-      test = the Hot Rolled grid ~1.5 km SW); no road is shared across splits. Val is thin (two routes,
-      one corridor)
+- [x] Pilot 1 (`data/stage1/pilot1`): train_01/val_01 drove end to end (~90% valid, 30 km/h, every
+      planned junction commanded on train_01) but the planner had admitted non-public roads: a
+      construction dirt track (train), narrow lanes (val), and the steel factory's internal roads (test
+      stalled against a wall after 32 m). Routes now use public streets only (drivability >= 0.9, width
+      >= 6 m); nearby public networks outside the metro grid are too small (~1.4 km, fragmented)
+- [x] Routes (`routes/stage1`, seed 1), metro-only corridor holdout: train v >= 1000 (6 routes,
+      520-684 m, left and right turns each); the SE avenue band split into val (1 route, 336 m) and
+      test (2 routes, 316-452 m). Coverage counts road directions (reverse = separate). No road shared
+      across splits; holdout is thin (~1.4 km of 4.7 km)
 - [x] Collector (`tools/collect`): 640×480 centre camera + depth rendered synchronously, AI on the
       lane-offset path, per-frame telemetry (Parquet) with commands, signed lane offset, exclusion
       reasons/`label_valid`/`keep`, WebDataset shards (png, uint16 depth png, json), meta.json with

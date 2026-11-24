@@ -55,3 +55,12 @@ def test_command_at_progress():
     assert command_at(mans, 120.0) == ("follow_lane", None)
     starts_in_junction = [Maneuver(junction_m=0.0, start_m=0.0, end_m=5.0, command="right", turn_deg=-90.0)]
     assert command_at(starts_in_junction, 0.0) == ("right", 0.0)
+
+
+def test_directed_traversals_distinguish_road_directions():
+    from avmap.routeplan import directed_traversals
+    nodes = [10, 11, 12, 40, 39, 38]
+    owners = ["A", "A", "A", "B", "B", "B"]  # A driven forward, B against its sample order
+    assert directed_traversals(nodes, owners) == {"A:+", "B:-"}
+    assert directed_traversals([5, 4, 3], ["A", "A", "A"]) == {"A:-"}
+    assert directed_traversals([1, 50, 2], ["A", "junction", "C"]) == set()

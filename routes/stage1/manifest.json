@@ -8,13 +8,15 @@
   "area": "belasco_city",
   "seed": 1,
   "train": 6,
-  "val": 2,
+  "val": 1,
   "test": 2,
   "min_len": 500.0,
-  "min_len_holdout": 400.0,
-  "min_drivability": 0.3,
+  "min_len_holdout": 300.0,
+  "min_drivability": 0.9,
+  "min_width": 6.0,
   "max_len": 1400.0,
   "min_turns": 2,
+  "min_turns_holdout": 1,
   "approach": 30.0,
   "exit": 5.0,
   "speed_kph": 30.0,
@@ -24,112 +26,101 @@
   {
    "route_id": "train_01",
    "split": "train",
-   "length_m": 916.0,
+   "length_m": 684.0,
    "maneuvers": {
-    "left": 2,
+    "left": 1,
     "right": 2,
-    "straight": 5
+    "straight": 2
    },
    "roads": 12
   },
   {
    "route_id": "train_02",
    "split": "train",
-   "length_m": 752.0,
+   "length_m": 590.0,
    "maneuvers": {
     "left": 1,
-    "right": 2,
-    "straight": 4
+    "right": 1,
+    "straight": 3
    },
-   "roads": 12
+   "roads": 11
   },
   {
    "route_id": "train_03",
    "split": "train",
-   "length_m": 830.0,
+   "length_m": 676.0,
    "maneuvers": {
-    "left": 2,
-    "right": 1,
-    "straight": 3
+    "left": 1,
+    "right": 2,
+    "straight": 2
    },
    "roads": 9
   },
   {
    "route_id": "train_04",
    "split": "train",
-   "length_m": 652.0,
+   "length_m": 550.0,
    "maneuvers": {
-    "left": 3,
+    "left": 2,
     "right": 1,
-    "straight": 2
+    "straight": 1
    },
    "roads": 9
   },
   {
    "route_id": "train_05",
    "split": "train",
-   "length_m": 578.0,
+   "length_m": 590.0,
    "maneuvers": {
-    "left": 1,
-    "right": 1,
-    "straight": 2
+    "left": 2,
+    "right": 2,
+    "straight": 0
    },
    "roads": 8
   },
   {
    "route_id": "train_06",
    "split": "train",
-   "length_m": 544.0,
+   "length_m": 520.0,
    "maneuvers": {
     "left": 2,
     "right": 1,
-    "straight": 4
+    "straight": 2
    },
-   "roads": 9
+   "roads": 7
   },
   {
    "route_id": "val_01",
    "split": "val",
-   "length_m": 800.0,
+   "length_m": 336.0,
    "maneuvers": {
     "left": 1,
-    "right": 3,
-    "straight": 4
+    "right": 0,
+    "straight": 0
    },
-   "roads": 7
-  },
-  {
-   "route_id": "val_02",
-   "split": "val",
-   "length_m": 522.0,
-   "maneuvers": {
-    "left": 1,
-    "right": 3,
-    "straight": 4
-   },
-   "roads": 7
+   "roads": 5
   },
   {
    "route_id": "test_01",
    "split": "test",
-   "length_m": 576.0,
+   "length_m": 452.0,
    "maneuvers": {
-    "left": 4,
-    "right": 2,
-    "straight": 3
+    "left": 0,
+    "right": 1,
+    "straight": 1
    },
-   "roads": 15
+   "roads": 5
   },
   {
    "route_id": "test_02",
    "split": "test",
-   "length_m": 558.0,
+   "length_m": 316.0,
    "maneuvers": {
-    "left": 3,
-    "right": 3,
-    "straight": 5
+    "left": 1,
+    "right": 0,
+    "straight": 1
    },
-   "roads": 13
+   "roads": 5
   }
  ]
 }

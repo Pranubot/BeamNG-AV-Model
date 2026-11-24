@@ -1,35 +1,136 @@
 {
-  "name": "belasco_city",
-  "level": "west_coast_usa",
-  "description": "Belasco city grid: West/North Belasco, Chinatown and Downtown, bounded by the beach road (north), the x=-920 street (west), the long SW-NE avenue (southeast) and the hillside diagonal (southwest). Traced from the in-game map selection; the geofence sits ~20 m outside the perimeter ring.",
-  "geofence": [
-    [-945, 895],
-    [-470, 895],
-    [-410, 720],
-    [-270, 535],
-    [-705, 90],
-    [-950, 320]
+ "name": "belasco_city",
+ "level": "west_coast_usa",
+ "description": "Belasco city grid: West/North Belasco, Chinatown and Downtown, bounded by the beach road (north), the x=-920 street (west), the long SW-NE avenue (southeast) and the hillside diagonal (southwest). Traced from the in-game map selection; the geofence sits ~20 m outside the perimeter ring.",
+ "geofence": [
+  [
+   -945,
+   895
   ],
-  "splits": {
-    "description": "Disjoint regions for the stage-1 route dataset (corridor holdout). A road belongs to the region holding the majority of its length, so no road is shared across splits. train = the Belasco geofence; val = the diagonal grid continuing south of it; test = the Hot Rolled industrial grid ~1.5 km southwest (unseen district). East Belasco/dockyards were too fragmented (~0.7 km connected).",
-    "train": [[-945, 895], [-470, 895], [-410, 720], [-270, 535], [-705, 90], [-950, 320]],
-    "val": [[-960, 290], [-712, 70], [-460, 320], [-380, 240], [-380, -200], [-960, -200]],
-    "test": [[-1620, -980], [-1450, -1120], [-1180, -860], [-1350, -700]]
-  },
-  "rings": {
-    "perimeter": {
-      "description": "Clockwise loop on the outermost streets; right-hand traffic makes every corner a right turn. Vias sit mid-block on the intended road so snapping cannot pick a side street.",
-      "closed": true,
-      "vias": [
-        [-920, 450],
-        [-920, 820],
-        [-760, 868],
-        [-450, 700],
-        [-367.3, 616.2],
-        [-370, 451],
-        [-548, 274],
-        [-730, 139]
-      ]
-    }
+  [
+   -470,
+   895
+  ],
+  [
+   -410,
+   720
+  ],
+  [
+   -270,
+   535
+  ],
+  [
+   -705,
+   90
+  ],
+  [
+   -950,
+   320
+  ]
+ ],
+ "splits": {
+  "description": "Corridor holdout inside the Belasco metro grid, public roads only (drivability >= 0.9, width >= 6 m). With v = y - x across the 45-degree grid and u = x + y along it: train = v >= 1000 (~3.3 km, 44 branch points); the SE avenue band v < 1000 is split along u at -250 into val (SW, ~0.5 km) and test (NE, ~0.9 km). A road belongs to the region holding the majority of it, so no road is shared; junctions on region edges are. Outside the metro grid only factory roads and ~1.4 km of fragmented public road exist nearby (2026-11-23 pilot).",
+  "train": [
+   [
+    -945.0,
+    895.0
+   ],
+   [
+    -470.0,
+    895.0
+   ],
+   [
+    -410.0,
+    720.0
+   ],
+   [
+    -354.0,
+    646.0
+   ],
+   [
+    -810.7,
+    189.3
+   ],
+   [
+    -950.0,
+    320.0
+   ]
+  ],
+  "val": [
+   [
+    -625.0,
+    375.0
+   ],
+   [
+    -524.6,
+    274.6
+   ],
+   [
+    -705.0,
+    90.0
+   ],
+   [
+    -810.7,
+    189.3
+   ]
+  ],
+  "test": [
+   [
+    -625.0,
+    375.0
+   ],
+   [
+    -354.0,
+    646.0
+   ],
+   [
+    -270.0,
+    535.0
+   ],
+   [
+    -524.6,
+    274.6
+   ]
+  ]
+ },
+ "rings": {
+  "perimeter": {
+   "description": "Clockwise loop on the outermost streets; right-hand traffic makes every corner a right turn. Vias sit mid-block on the intended road so snapping cannot pick a side street.",
+   "closed": true,
+   "vias": [
+    [
+     -920,
+     450
+    ],
+    [
+     -920,
+     820
+    ],
+    [
+     -760,
+     868
+    ],
+    [
+     -450,
+     700
+    ],
+    [
+     -367.3,
+     616.2
+    ],
+    [
+     -370,
+     451
+    ],
+    [
+     -548,
+     274
+    ],
+    [
+     -730,
+     139
+    ]
+   ]
   }
+ }
 }

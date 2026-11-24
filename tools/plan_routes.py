@@ -4,8 +4,8 @@
     python -m tools.plan_routes --seed 7 --train 6 --val 2 --test 2
 
 Each split (train / val / test) is a disjoint region from areas/<area>.json, and
-its routes use only two-way roads inside it, so no road is shared across splits
-(corridor holdout). Candidate routes are shortest paths between random node
+its routes use only public two-way roads inside it (drivability >= 0.9, width
+>= 6 m), so no road is shared across splits (corridor holdout). Candidate routes are shortest paths between random node
 pairs (logged seed) that satisfy length and turn constraints; the set is chosen
 greedily to cover the most distinct roads. Commands come from the planned path
 at graph branch points (avmap.routeplan).
@@ -46,10 +46,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--val", type=int, default=2)
     p.add_argument("--test", type=int, default=2)
     p.add_argument("--min-len", type=float, default=500.0, help="train routes")
-    p.add_argument("--min-len-holdout", type=float, default=400.0, help="val/test routes (smaller networks)")
-    p.add_argument("--min-drivability", type=float, default=0.3)
+    p.add_argument("--min-len-holdout", type=float, default=300.0, help="val/test routes (smaller networks)")
+    p.add_argument("--min-drivability", type=float, default=0.9, help="public streets are 1.0")
+    p.add_argument("--min-width", type=float, default=6.0, help="public streets are 8-15 m")
     p.add_argument("--max-len", type=float, default=1400.0)
-    p.add_argument("--min-turns", type=int, default=2, help="left+right maneuvers per route (both kinds required)")
+    p.add_argument("--min-turns", type=int, default=2, help="train: left+right maneuvers (>= 2 needs both kinds)")
+    p.add_argument("--min-turns-holdout", type=int, default=1, help="val/test (small corridor groups)")
     p.add_argument("--approach", type=float, default=30.0, help="command active this far before a junction (m)")
     p.add_argument("--exit", type=float, default=5.0, help="...and this far after it (m)")
     p.add_argument("--speed-kph", type=float, default=30.0)
@@ -76,9 +78,12 @@ def main() -> None:
     for split in ("train", "val", "test"):
         n = getattr(args, split)
         poly = area.splits[split]
-        graph = RoadGraph(roads_in_region(lvl.roads, poly), min_drivability=args.min_drivability)
+        graph = RoadGraph(roads_in_region(lvl.roads, poly, min_drivability=args.min_drivability,
+                                          min_width=args.min_width),
+                          min_drivability=args.min_drivability)
         min_len = args.min_len if split == "train" else args.min_len_holdout
-        routes = generate_routes(graph, rng, n, min_len, args.max_len, args.min_turns,
+        min_turns = args.min_turns if split == "train" else args.min_turns_holdout
+        routes = generate_routes(graph, rng, n, min_len, args.max_len, min_turns,
                                  approach_m=args.approach, exit_m=args.exit)
         ring = np.vstack([poly, poly[:1]])
         ax.plot(ring[:, 0], ring[:, 1], "--", color=SPLIT_COLORS[split], lw=1.4, zorder=1)

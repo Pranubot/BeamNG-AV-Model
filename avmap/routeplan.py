@@ -9,7 +9,7 @@ the plan, never from what the driver did.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import networkx as nx
 import numpy as np
@@ -105,11 +105,16 @@ class CommandSchedule:
         return command, dist, self.progress
 
 
-def roads_in_region(roads: list[Road], polygon: np.ndarray, min_inside: float = 0.5) -> list[Road]:
-    # Two-way drivable roads with more than min_inside of their nodes in the
+def roads_in_region(roads: list[Road], polygon: np.ndarray, min_inside: float = 0.5,
+                    min_drivability: float = 0.9, min_width: float = 6.0) -> list[Road]:
+    # Public two-way roads with more than min_inside of their nodes in the
     # region. With the default majority rule a road can belong to at most one of
-    # several disjoint regions, so splits never share a road.
-    return [r for r in roads if not r.one_way and r.drivability > 0
+    # several disjoint regions, so splits never share a road. Public city streets
+    # on west_coast_usa have drivability 1.0 and are 8-15 m wide; the pilot's
+    # bad routes came from 3-6 m, 0.4-0.7 roads (a construction dirt track, the
+    # steel factory's internal network), which these limits exclude.
+    return [r for r in roads if not r.one_way and r.drivability >= min_drivability
+            and float(np.mean(r.nodes[:, 3])) >= min_width
             and points_in_polygon(r.xy, polygon).mean() > min_inside]
 
 
@@ -117,6 +122,17 @@ def decision_nodes(graph: RoadGraph, nodes: list[int]) -> list[int]:
     # Route positions where the graph branches: >= 3 distinct neighbours.
     und = graph.graph.to_undirected(as_view=True)
     return [k for k, n in enumerate(nodes) if und.degree(n) >= 3]
+
+
+def directed_traversals(nodes: list[int], owners: list[str]) -> set[str]:
+    # "<road>:+" / "<road>:-" for each road driven, by the order of its samples
+    # (graph nodes of one road are numbered along it). The plan treats the
+    # reverse direction of a road as a separate route.
+    out = set()
+    for a, b, ra, rb in zip(nodes[:-1], nodes[1:], owners[:-1], owners[1:]):
+        if ra == rb and ra != "junction":
+            out.add(f"{ra}:{'+' if b > a else '-'}")
+    return out
 
 
 @dataclass
@@ -127,6 +143,7 @@ class Candidate:
     maneuvers: list[Maneuver]
     roads: set[str]
     length: float
+    traversals: set[str] = field(default_factory=set)
 
 
 def build_candidate(graph: RoadGraph, nodes: list[int], spacing: float, approach_m: float,
@@ -142,14 +159,16 @@ def build_candidate(graph: RoadGraph, nodes: list[int], spacing: float, approach
     dec_idx = sorted({int(np.clip(np.searchsorted(s_pts, s_raw[k]), 0, len(pts) - 1)) for k in raw_dec})
     mans = maneuvers_along(pts, dec_idx, approach_m, exit_m)
     roads = {r for r in route.road_ids if r != "junction"}
-    return Candidate(nodes, pts, dec_idx, mans, roads, float(len(pts) * spacing))
+    return Candidate(nodes, pts, dec_idx, mans, roads, float(len(pts) * spacing),
+                     directed_traversals(nodes, route.road_ids))
 
 
 def generate_routes(graph: RoadGraph, rng: np.random.Generator, n_routes: int, min_len: float, max_len: float,
                     min_turns: int, spacing: float = 2.0, approach_m: float = 30.0, exit_m: float = 5.0,
                     tries: int = 400) -> list[Candidate]:
     # Shortest paths between random node pairs that meet the constraints, picked
-    # greedily to cover the most not-yet-used roads (ties: more turns).
+    # greedily to cover the most not-yet-driven road directions (ties: more
+    # junctions). min_turns >= 2 also requires both a left and a right.
     node_ids = np.array(list(graph.graph.nodes))
     pool: list[Candidate] = []
     for _ in range(tries):
@@ -160,16 +179,17 @@ def generate_routes(graph: RoadGraph, rng: np.random.Generator, n_routes: int, m
             continue
         c = build_candidate(graph, nodes, spacing, approach_m, exit_m)
         cmds = [m.command for m in c.maneuvers]
-        if (min_len <= c.length <= max_len and cmds.count("left") + cmds.count("right") >= min_turns
-                and "left" in cmds and "right" in cmds):
+        turns = cmds.count("left") + cmds.count("right")
+        both = "left" in cmds and "right" in cmds
+        if min_len <= c.length <= max_len and turns >= min_turns and (both or min_turns < 2):
             pool.append(c)
     chosen: list[Candidate] = []
     covered: set[str] = set()
     while pool and len(chosen) < n_routes:
-        best = max(pool, key=lambda c: (len(c.roads - covered), len(c.maneuvers)))
-        if not best.roads - covered and chosen:
+        best = max(pool, key=lambda c: (len(c.traversals - covered), len(c.maneuvers)))
+        if not best.traversals - covered and chosen:
             break
         chosen.append(best)
-        covered |= best.roads
+        covered |= best.traversals
         pool.remove(best)
     return chosen
