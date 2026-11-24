@@ -142,4 +142,7 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       checks passed, every planned junction commanded, 96-100% valid, no off-route frames, start-up
       0-2.9 s, lane error p95 0.9-1.8 m, 30 km/h. One pass = 6065 frames (~10 min of driving), 4.2 GB,
       ~23 min wall at 0.44x realtime (~0.7 MB/frame)
+- [x] ORB-SLAM3 RGB-D on all 9 pilot-3 episodes (`tools/export_episode_slam`): 100% tracked, ATE
+      0.77-1.45 m, drift 0.65-1.05%/100 m; scale 0.990-0.994 on every run (same ~0.8% RGB-D bias as
+      the ring). Combined metro map (ring + streets) via `tools/build_map_viewer`
 - [ ] Clean baseline collection with per-episode variation (plan section 12)
