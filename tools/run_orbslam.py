@@ -6,8 +6,9 @@
 
 Results go to <export>/results/<mode>/: CameraTrajectory.txt (TUM, every
 tracked frame), KeyFrameTrajectory.txt (TUM, keyframes) and orbslam.log.
-The examples pace frames at the recorded 10 Hz, so a run takes about as long as
-the drive (~5 min for the full ring) plus startup.
+The examples never run faster than the recorded 10 Hz, and slower when tracking
+can't keep up: at 1280x720 with 3000 features under Docker Desktop the full ring
+(2925 frames) takes well over the ~5 min of driving.
 """
 
 from __future__ import annotations
@@ -71,8 +72,10 @@ def main() -> int:
         results.rename(results.with_name(f"{args.mode}_{stamp}"))  # keep earlier runs
     results.mkdir(parents=True)
 
+    # stdbuf: line-buffer the example's stdout so orbslam.log shows progress
+    # (loss of tracking, new maps, loop closures) while it runs, not in 4 KB chunks.
     cmd = ["docker", "run", "--rm", "-v", f"{export}:/data", "-w", f"/data/results/{args.mode}",
-           args.image, *COMMANDS[args.mode]]
+           args.image, "stdbuf", "-oL", "-eL", *COMMANDS[args.mode]]
     log.info("running ORB-SLAM3 %s on %s", args.mode, export.name)
     with (results / "orbslam.log").open("w", encoding="utf-8") as fh:
         proc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT)
