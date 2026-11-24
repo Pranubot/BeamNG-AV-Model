@@ -60,3 +60,8 @@ def test_orbslam_settings_stereo_and_rgbd():
     assert "RGBD.DepthMapFactor: 1000.0" in d
     with pytest.raises(ValueError):
         orbslam_settings(K, fps=10, baseline=0.54, mode="mono-inertial")
+
+
+def test_orbslam_settings_custom_depth_factor_and_features():
+    d = orbslam_settings(K, fps=10, baseline=0.54, mode="rgbd", depth_factor=500, n_features=1500)
+    assert "RGBD.DepthMapFactor: 500.0" in d and "ORBextractor.nFeatures: 1500" in d

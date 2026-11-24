@@ -53,7 +53,8 @@ def stereo_baseline(left_offset, right_offset) -> float:
     return float(np.linalg.norm(np.asarray(left_offset, float) - np.asarray(right_offset, float)))
 
 
-def orbslam_settings(intrinsics: dict, fps: float, baseline: float, mode: str) -> str:
+def orbslam_settings(intrinsics: dict, fps: float, baseline: float, mode: str,
+                     depth_factor: float = DEPTH_SCALE, n_features: int = ORB_FEATURES) -> str:
     # ORB-SLAM3 settings (File.version 1.0, as in upstream KITTI00-02.yaml and
     # TUM1.yaml). Images are rendered without distortion. The stereo pair is
     # already rectified (identical intrinsics, parallel axes): type "Rectified"
@@ -81,10 +82,10 @@ def orbslam_settings(intrinsics: dict, fps: float, baseline: float, mode: str) -
         f"Stereo.b: {baseline:.6g}",
     ]
     if mode == "rgbd":
-        lines.append(f"RGBD.DepthMapFactor: {DEPTH_SCALE}")
+        lines.append(f"RGBD.DepthMapFactor: {float(depth_factor)}")
     lines += [
         "",
-        f"ORBextractor.nFeatures: {ORB_FEATURES}",
+        f"ORBextractor.nFeatures: {int(n_features)}",
         "ORBextractor.scaleFactor: 1.2",
         "ORBextractor.nLevels: 8",
         "ORBextractor.iniThFAST: 20",
