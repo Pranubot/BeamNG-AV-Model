@@ -35,7 +35,7 @@ python -m tools.plan_ring --area belasco_city --ring perimeter
 python -m tools.record_ring --route belasco_city_perimeter --max-frames 100   # short pilot
 python -m tools.record_ring --route belasco_city_perimeter                     # full lap + 150 m overlap
 
-python -m tools.check_session          # verify the newest session (files, timing, depth vs LiDAR)
+python -m tools.check_session          # verify the newest session (files, timing, depth vs LiDAR, stereo sync)
 
 # Offline SLAM (Docker Desktop running)
 python -m tools.export_slam                       # -> data/slam/<session>: KITTI stereo, TUM RGB-D, GT, settings
@@ -89,6 +89,9 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       right), ~0 at standstill and growing with speed: the right image is ~35-65 ms ahead of the
       left. The left camera is in sync with the pose (shifting RGB-D timestamps barely changes
       ATE), so RGB-D is unaffected. Settings and bf are correct (bf = 336.7)
-- [ ] Fix stereo sync in the recorder (render both cameras on demand at the same sim state,
-      e.g. ad-hoc camera requests while paused), add a stereo-sync check, re-record the lap
+- [x] Recorder now renders all cameras on request at the same paused sim state
+      (`--camera-capture adhoc`, default); `check_session` measures stereo timing (old lap: +46 ms,
+      FAILED)
+- [ ] Pilot the ad-hoc capture (sync ~0 ms, depth still ×far, throughput), re-record the lap,
+      re-run ORB-SLAM3 stereo
 - [ ] Evaluate trajectory/elevation/map against ground truth
