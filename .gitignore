@@ -1,4 +1,26 @@
 __pycache__/
 *.pyc
+.pytest_cache/
+
+# Generated plots and previews
 outputs/
+
+# Recorded and derived data (tens of GB): never commit
+# data/sessions: mapping-rig recordings (tools/record_ring)
+# data/stage1:   stage-1 training episodes (tools/collect)
+# data/slam:     SLAM exports, ORB-SLAM3 results, fused maps
 data/
+data/sessions/
+data/stage1/
+data/slam/
+
+# Large data files anywhere in the tree
+*.tar
+*.npz
+*.npy
+*.parquet
+*.ply
+*.pcd
+*.bin
+*.b64.txt
+*.mp4
