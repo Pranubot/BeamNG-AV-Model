@@ -92,6 +92,8 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 - [x] Recorder now renders all cameras on request at the same paused sim state
       (`--camera-capture adhoc`, default); `check_session` measures stereo timing (old lap: +46 ms,
       FAILED)
-- [ ] Pilot the ad-hoc capture (sync ~0 ms, depth still ×far, throughput), re-record the lap,
-      re-run ORB-SLAM3 stereo
+- [x] Ad-hoc capture pilot (`..._174012`, 300 frames): stereo offset +0.2 ms median (all within
+      ±1.2 ms; was +46 ms); depth vs LiDAR 0.1% / 0.01 m bias on every frame (was ~1% with
+      3–5% outliers, so the left camera was slightly off the pose too). 0.31x realtime (was 0.49x)
+- [ ] Re-record the full lap with ad-hoc capture (~15 min), re-run ORB-SLAM3 stereo + RGB-D
 - [ ] Evaluate trajectory/elevation/map against ground truth
