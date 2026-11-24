@@ -95,5 +95,8 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 - [x] Ad-hoc capture pilot (`..._174012`, 300 frames): stereo offset +0.2 ms median (all within
       ±1.2 ms; was +46 ms); depth vs LiDAR 0.1% / 0.01 m bias on every frame (was ~1% with
       3–5% outliers, so the left camera was slightly off the pose too). 0.31x realtime (was 0.49x)
-- [ ] Re-record the full lap with ad-hoc capture (~15 min), re-run ORB-SLAM3 stereo + RGB-D
+- [x] Full lap with ad-hoc capture `..._175210`: completed, 2925 frames, 15.9 GB, 937 s wall
+      (0.31x); stereo offset +0.3 ms, depth vs LiDAR 0.1% on all 30 checked frames. Timer reads
+      one physics step early on 3 frames (108, 135, 2623; pose motion confirms 0.1 s spacing)
+- [ ] ORB-SLAM3 stereo + RGB-D on `..._175210`
 - [ ] Evaluate trajectory/elevation/map against ground truth
