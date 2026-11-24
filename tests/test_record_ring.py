@@ -1,8 +1,55 @@
 import numpy as np
+import pytest
 
 from tests.test_route import square_ring
-from tools.record_ring import (PATH_LEAD_M, ai_is_driving, build_path_script, measure_sensor_offsets,
+from tools.record_ring import (PATH_LEAD_M, ai_is_driving, build_path_script, capture_adhoc, measure_sensor_offsets,
                                snapshot_camera, summarize_offsets)
+
+
+class FakeAdHocCamera:
+    # Mimics beamngpy's ad-hoc protocol; logs calls so ordering can be checked.
+    def __init__(self, name, w, h, depth=True, colour_bpp=4, ready_after=2, log=None, depth_bytes=4):
+        self.name, self.w, self.h, self.depth = name, w, h, depth
+        self.colour_bpp, self.ready_after, self.log, self.depth_bytes = colour_bpp, ready_after, log, depth_bytes
+        self.checks = 0
+
+    def send_ad_hoc_poll_request(self):
+        self.log.append(("send", self.name))
+        return 7
+
+    def is_ad_hoc_poll_request_ready(self, rid):
+        self.checks += 1
+        return self.checks >= self.ready_after
+
+    def send_recv_ge(self, kind, requestId):
+        assert kind == "CollectAdHocPollRequestCamera" and requestId == 7
+        self.log.append(("collect", self.name))
+        data = {"colour": bytes(self.w * self.h * self.colour_bpp)}
+        if self.depth:
+            dtype = np.float32 if self.depth_bytes == 4 else np.uint8
+            data["depth"] = np.full(self.w * self.h, 0.25 if self.depth_bytes == 4 else 64, dtype).tobytes()
+        return {"data": data}
+
+
+def test_capture_adhoc_requests_every_camera_before_collecting_any():
+    log = []
+    cams = {"L": FakeAdHocCamera("L", 4, 2, log=log), "R": FakeAdHocCamera("R", 4, 2, depth=False, log=log)}
+    out = capture_adhoc(cams, {"L": (4, 2), "R": (4, 2)}, {"L": True, "R": False}, poll_interval=0)
+    sends = [i for i, (op, _) in enumerate(log) if op == "send"]
+    collects = [i for i, (op, _) in enumerate(log) if op == "collect"]
+    assert max(sends) < min(collects)  # both renders requested at the same paused state
+    assert len(out["L"]["colour"]) == 32 and len(out["L"]["depth"]) == 32
+    assert np.frombuffer(out["L"]["depth"], np.float32)[0] == 0.25  # raw float depth, not clipped to uint8
+    assert out["R"]["depth"] is None
+
+
+def test_capture_adhoc_rejects_8bit_depth_and_times_out():
+    cams = {"L": FakeAdHocCamera("L", 4, 2, log=[], depth_bytes=1)}
+    with pytest.raises(RuntimeError, match="depth"):
+        capture_adhoc(cams, {"L": (4, 2)}, {"L": True}, poll_interval=0)
+    slow = {"L": FakeAdHocCamera("L", 4, 2, log=[], ready_after=10**9)}
+    with pytest.raises(TimeoutError):
+        capture_adhoc(slow, {"L": (4, 2)}, {"L": True}, timeout=0.01, poll_interval=0)
 
 
 class FakePositionedSensor:

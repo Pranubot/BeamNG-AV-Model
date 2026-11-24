@@ -24,10 +24,13 @@ import logging
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from avmap import config as cfg
 from avmap.camera import SKY_THRESHOLD, camera_pose, project
+from avmap.slam import stereo_baseline
+from avmap.stereo import disparity_errors, forward_offset
 
 log = logging.getLogger("check_session")
 
@@ -38,6 +41,7 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("session", nargs="?", default=None, help="session dir (default: newest in data/sessions)")
     p.add_argument("--depth-frames", type=int, default=10, help="frames sampled for the depth check")
+    p.add_argument("--sync-frames", type=int, default=6, help="moving frames sampled for the stereo sync check")
     p.add_argument("--extrinsics", default=None,
                    help="extrinsics.json to use (default: the session's own; sessions recorded before "
                         "it existed can borrow one from a later session with the same rig)")
@@ -167,6 +171,49 @@ def check_depth(session: Path, frames: list[dict], calib: dict, n_frames: int, e
             log.info("    median scale %.1f m/unit -> %s (meters = value * far)", s, verdict)
 
 
+STEREO_PAIR = ("cam_stereo_left", "cam_stereo_right")
+SYNC_MIN_SPEED = 3.0  # m/s; below this the timing signal is too weak to measure
+SYNC_MAX_MS = 10.0  # well under one 16.7 ms physics step at 60 Hz
+
+
+def check_stereo_sync(session: Path, frames: list[dict], calib: dict, n_frames: int,
+                      extrinsics: str | None) -> list[str]:
+    # Time offset between the stereo images from forward-motion flow in the
+    # disparity error (avmap.stereo). The streaming recorder had the right
+    # camera ~35-65 ms ahead; adhoc capture should be ~0.
+    left_name, right_name = STEREO_PAIR
+    if not all(c in calib["cameras"] for c in STEREO_PAIR) or not (session / "depth" / left_name).exists():
+        log.info("  skipped (needs %s + %s and left depth)", *STEREO_PAIR)
+        return []
+    cal = calib["cameras"][left_name]
+    mounts, _ = load_mounts(session, calib, extrinsics)
+    bf = stereo_baseline(mounts[left_name], mounts[right_name]) * cal["intrinsics"]["fx"]
+    far = cal["near_far_planes"][1]
+    moving = [f for f in frames if f["speed"] >= SYNC_MIN_SPEED]
+    if not moving:
+        log.info("  skipped (no frames above %.0f m/s)", SYNC_MIN_SPEED)
+        return []
+    picks = [moving[i] for i in np.linspace(0, len(moving) - 1, min(n_frames, len(moving))).astype(int)]
+    offsets_ms = []
+    for f in picks:
+        stem = f"{f['frame']:06d}"
+        left = cv2.imread(str(session / "images" / left_name / f"{stem}.png"), cv2.IMREAD_GRAYSCALE)
+        right = cv2.imread(str(session / "images" / right_name / f"{stem}.png"), cv2.IMREAD_GRAYSCALE)
+        depth = np.load(session / "depth" / left_name / f"{stem}.npz")["depth"] * far
+        err, u, z = disparity_errors(left, right, depth, bf, cal["intrinsics"]["cx"])
+        if len(err) < 50:
+            continue
+        dz = forward_offset(err, u, z)
+        offsets_ms.append(1000 * dz / f["speed"])
+        log.info("    frame %5d  %4.1f m/s  %4d matches  right camera %+6.3f m ahead = %+6.1f ms",
+                 f["frame"], f["speed"], len(err), dz, offsets_ms[-1])
+    if not offsets_ms:
+        return ["stereo sync: too few matches to measure"]
+    med = float(np.median(offsets_ms))
+    log.info("    median stereo time offset %+.1f ms (limit %.0f)", med, SYNC_MAX_MS)
+    return [f"stereo pair not synchronized: right camera {med:+.1f} ms from left"] if abs(med) > SYNC_MAX_MS else []
+
+
 def main() -> int:
     args = parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -189,6 +236,8 @@ def main() -> int:
     report_throughput(session, meta, frames)
     log.info("depth vs lidar:")
     check_depth(session, frames, calib, args.depth_frames, args.extrinsics)
+    log.info("stereo sync:")
+    errors += check_stereo_sync(session, frames, calib, args.sync_frames, args.extrinsics)
 
     if errors:
         log.info("\nFAILED:\n  " + "\n  ".join(errors))

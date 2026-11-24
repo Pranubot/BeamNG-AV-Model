@@ -81,6 +81,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--off-route", type=float, default=12.0, help="abort if this far from the route...")
     p.add_argument("--off-route-seconds", type=float, default=3.0, help="...for this long")
     p.add_argument("--writers", type=int, default=6, help="background threads writing files")
+    p.add_argument("--camera-capture", choices=("adhoc", "stream"), default="adhoc",
+                   help="adhoc: render all cameras on request at the same paused state (synchronized); "
+                        "stream: poll scheduled renders (cameras ~35-65 ms apart at speed on 0.40.6)")
     p.add_argument("--extrinsics-every", type=int, default=50,
                    help="measure sensor world positions every N frames (and at frame 0)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -218,6 +221,43 @@ def summarize_offsets(samples: list[dict[str, list[float]]]) -> dict:
     return out
 
 
+def capture_adhoc(cams: dict, sizes: dict[str, tuple[int, int]], wants_depth: dict[str, bool],
+                  timeout: float = 10.0, poll_interval: float = 0.002) -> dict[str, dict[str, bytes | None]]:
+    # Render every camera at the current (paused) simulation state.
+    # Streaming cameras render on the GPU request manager's own staggered
+    # schedule during the physics steps, so polling returned images from
+    # different moments (0.40.6 lap: right camera ~35-65 ms ahead of the left).
+    # Ad-hoc requests sent while paused all render the same frozen state.
+    # beamngpy's collect_ad_hoc_poll_request decodes depth to 8-bit, so the raw
+    # buffers are collected directly and their sizes checked.
+    ids = {name: cam.send_ad_hoc_poll_request() for name, cam in cams.items()}
+    deadline = time.monotonic() + timeout
+    pending = set(ids)
+    while pending:
+        pending = {n for n in pending if not cams[n].is_ad_hoc_poll_request_ready(ids[n])}
+        if pending and time.monotonic() > deadline:
+            raise TimeoutError(f"ad-hoc camera renders not ready after {timeout:.0f} s: {sorted(pending)}")
+        if pending and poll_interval:
+            time.sleep(poll_interval)
+    out = {}
+    for name, cam in cams.items():
+        raw = cam.send_recv_ge("CollectAdHocPollRequestCamera", requestId=ids[name])["data"] or {}
+        w, h = sizes[name]
+        colour = raw.get("colour")
+        colour = bytes(colour) if isinstance(colour, (bytes, bytearray, memoryview)) else None
+        if colour is not None and len(colour) not in (w * h * 3, w * h * 4):
+            raise RuntimeError(f"{name}: colour buffer is {len(colour)} bytes, expected {w}x{h}x3/4")
+        depth = None
+        if wants_depth[name]:
+            depth = raw.get("depth")
+            depth = bytes(depth) if isinstance(depth, (bytes, bytearray, memoryview)) else None
+            if depth is not None and len(depth) != w * h * 4:
+                raise RuntimeError(f"{name}: depth buffer is {len(depth)} bytes, expected {w}x{h} float32 "
+                                   f"({w * h * 4}); refusing to record lossy depth")
+        out[name] = {"colour": colour, "depth": depth}
+    return out
+
+
 def save_png(rgba: bytes, w: int, h: int, path: Path) -> None:
     arr = np.frombuffer(rgba, dtype=np.uint8)
     arr = arr.reshape(h, w, 4)[:, :, :3] if arr.size == w * h * 4 else arr.reshape(h, w, 3)
@@ -255,6 +295,7 @@ def main() -> None:
     if args.no_lidar:
         hcfg.rig.lidar = None
     spf = hcfg.steps_per_frame
+    adhoc = args.camera_capture == "adhoc"
     dt = 1.0 / hcfg.capture.hz
 
     name = args.session_name or f"{args.route}_{datetime.now():%Y%m%d_%H%M%S}"
@@ -316,6 +357,11 @@ def main() -> None:
         "route": {"name": args.route, "length_m": route.length, "closed": route.closed,
                   "start_index": args.start_index, "overlap_m": args.overlap},
         "ai": {"driver": args.driver, "speed_limit_kph": args.speed_kph, "aggression": args.aggression},
+        "camera_capture": {
+            "mode": args.camera_capture,
+            "note": "adhoc: all cameras rendered on request at the same paused sim state, raw buffers "
+                    "(no shared memory); stream: scheduled renders polled after stepping (not synchronized)",
+        },
         "spawn": {"pos": spawn_pos, "rot_quat": spawn_rot},
         "beamngpy": __import__("beamngpy").__version__,
         "depth": {
@@ -344,11 +390,13 @@ def main() -> None:
             log.info("attaching %s %dx%d fov_y=%.0f depth=%s", c.name, *c.resolution, c.fov_y_deg, c.render_depth)
             cams[c.name] = Camera(
                 c.name, bng, ego,
-                requested_update_time=dt,
+                # adhoc: no scheduled renders (negative update time); every frame
+                # is rendered on request while paused, see capture_adhoc.
+                requested_update_time=-1.0 if adhoc else dt,
                 pos=tuple(c.pos), dir=tuple(c.dir), up=tuple(c.up),
                 resolution=tuple(c.resolution), field_of_view_y=c.fov_y_deg,
                 near_far_planes=tuple(c.near_far_planes),
-                is_using_shared_memory=hcfg.rig.shared_memory,
+                is_using_shared_memory=hcfg.rig.shared_memory and not adhoc,
                 is_render_colours=True, is_render_depth=c.render_depth,
                 is_render_annotations=c.render_annotations, is_render_instance=c.render_instance,
                 integer_depth=False,  # 8-bit depth over near..far is ~1 m per step
@@ -408,8 +456,13 @@ def main() -> None:
                           "lateral_m": round(tracker.lateral, 2)},
                 "actors": [],
             }
-            for cname, cam in cams.items():
-                raw = snapshot_camera(cam)
+            if adhoc:
+                captured = capture_adhoc(cams, {n: tuple(cam_cfg[n].resolution) for n in cams},
+                                         {n: cam_cfg[n].render_depth for n in cams})
+            else:
+                captured = {n: snapshot_camera(cam) for n, cam in cams.items()}
+            for cname in cams:
+                raw = captured[cname]
                 w, h = cam_cfg[cname].resolution
                 if raw.get("colour") is None:
                     record.setdefault("missing", []).append(f"{cname}/colour")
