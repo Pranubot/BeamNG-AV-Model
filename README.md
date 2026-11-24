@@ -138,6 +138,8 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       lane-offset path, per-frame telemetry (Parquet) with commands, signed lane offset, exclusion
       reasons/`label_valid`/`keep`, WebDataset shards (png, uint16 depth png, json), meta.json with
       versions, measured extrinsics and encodings. `tools/check_episodes` verifies a run
-- [ ] Pilot in the simulator: drive one route per split, check AI behaviour at junctions, commands,
-      validity flags, throughput and storage
-- [ ] Drive and validate all 10 routes; then the clean baseline collection
+- [x] Pilot 3 (`data/stage1/pilot3`, all 9 routes): routes validated. Every episode arrived, all hard
+      checks passed, every planned junction commanded, 96-100% valid, no off-route frames, start-up
+      0-2.9 s, lane error p95 0.9-1.8 m, 30 km/h. One pass = 6065 frames (~10 min of driving), 4.2 GB,
+      ~23 min wall at 0.44x realtime (~0.7 MB/frame)
+- [ ] Clean baseline collection with per-episode variation (plan section 12)
