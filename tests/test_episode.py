@@ -78,3 +78,14 @@ def test_shard_sink_writes_in_order_and_rolls_over(tmp_path):
             names += tf.getnames()
     keys = [n.rsplit(".", 1)[0] for n in names if n.endswith(".json")]
     assert keys == [f"ep1/{k:06d}" for k in range(6)]  # order preserved across threads and shards
+
+
+def test_perturbed_frames_are_not_flagged_for_their_position_but_collisions_still_count():
+    st = ExclusionState(start_speed=2.0)
+    st.update(speed=5, lateral=2.7, half_width=5.5, lane_target=2.7, damage=0, missing=False, t=0.0)
+    assert st.update(speed=5, lateral=-1.2, half_width=5.5, lane_target=2.7, damage=0, missing=False, t=0.1,
+                     perturbed=True) == []
+    assert st.update(speed=5, lateral=8.0, half_width=5.5, lane_target=2.7, damage=3, missing=False, t=0.2,
+                     perturbed=True) == ["collision"]
+    assert primary_keep(["recovery_failed", "lane_departure"]) == 3
+    assert primary_keep(["perturbation"]) == 1 and primary_keep(["settling"]) == 2

@@ -1,0 +1,82 @@
+import numpy as np
+import pytest
+
+from avmap.perturb import LUA_INSTALL, PerturbationScheduler, lua_clear, lua_set, stretch_is_clear
+from avmap.routeplan import Maneuver
+
+
+def man(j):
+    return Maneuver(junction_m=j, start_m=j - 30, end_m=j + 5, command="left", turn_deg=90.0)
+
+
+def test_stretch_is_clear_keeps_away_from_junctions_and_route_start():
+    mans = [man(200.0), man(400.0)]
+    assert not stretch_is_clear(mans, 20.0)    # too close to the route start
+    assert stretch_is_clear(mans, 100.0)
+    assert not stretch_is_clear(mans, 160.0)   # 40 m before a junction (< 45)
+    assert not stretch_is_clear(mans, 210.0)   # 10 m after a junction (< 15)
+    assert stretch_is_clear(mans, 300.0)
+
+
+def run(sched, frames, lane_err_fn, speed=8.0, start=60.0, dt=0.1):
+    out = []
+    for f in range(frames):
+        t, progress = f * dt, start + f * speed * dt
+        out.append(sched.update(f, t, progress, speed, lane_err_fn(f), clear=True))
+    return out
+
+
+def test_scheduler_runs_perturb_handover_recover_cycle():
+    sched = PerturbationScheduler(np.random.default_rng(3), every_m=30.0, steer_range=(0.1, 0.2), duration_range=(0.5, 0.5))
+    # Car is 1.5 m off target for a while after the perturbation, then back within 0.3 m.
+    res = run(sched, 140, lambda f: 1.5 if 20 <= f < 50 else 0.2)
+    sends = [(f, r.send) for f, r in enumerate(res) if r.send is not None]
+    labels = [r.phase for r in res]
+    first_set = next(f for f, s in sends if s != "clear")
+    assert labels[first_set] == "clean"                     # the deciding frame's controls were unperturbed
+    pert = [i for i, p in enumerate(labels) if p == "perturbation"]
+    assert pert[0] == first_set + 1 and len(pert[:5]) == 5  # 0.5 s at 10 Hz
+    clear_frame = next(f for f, s in sends if s == "clear")
+    assert labels[clear_frame + 1] == "handover" and labels[clear_frame + 2] == "recovery"
+    p = sched.perturbations[0]
+    assert p.outcome == "recovered" and 0.1 <= abs(p.steer) <= 0.2 and p.duration_frames == 5
+    assert all(r.pid == 0 for r in res[first_set + 1:clear_frame + 2])
+
+
+def test_scheduler_marks_timeout_when_car_never_recovers():
+    sched = PerturbationScheduler(np.random.default_rng(1), every_m=20.0, recover_timeout_s=2.0)
+    run(sched, 120, lambda f: 3.0)  # never back in lane
+    assert sched.perturbations and sched.perturbations[0].outcome == "timeout"
+
+
+def test_scheduler_waits_when_not_clear_or_too_slow():
+    sched = PerturbationScheduler(np.random.default_rng(0), every_m=10.0)
+    for f in range(50):
+        r = sched.update(f, f * 0.1, 60 + f, speed=8.0, lane_err=0.0, clear=False)
+        assert r.send is None
+    for f in range(50, 100):
+        r = sched.update(f, f * 0.1, 60 + f, speed=2.0, lane_err=0.0, clear=True)
+        assert r.send is None
+
+
+def test_lua_snippets_install_once_and_set_values():
+    assert "input.event" in LUA_INSTALL and "rawget(_G, 'avmapPerturb')" in LUA_INSTALL
+    assert "avmap_ai_steering" in LUA_INSTALL and "avmap_perturb_steering" in LUA_INSTALL
+    assert lua_set(-0.125) == "rawget(_G, 'avmapPerturb').steer = -0.125000"
+    assert lua_clear() == "rawget(_G, 'avmapPerturb').steer = nil"
+    with pytest.raises(ValueError):
+        lua_set(1.5)
+
+
+def test_relabel_failed_recoveries_only_touches_failed_recovery_frames():
+    from avmap.perturb import Perturbation, relabel_failed_recoveries
+    rows = [{"frame": 0, "phase": "perturbation", "perturbation_id": 0, "exclusion_reasons": ["perturbation"],
+             "label_valid": False, "keep": 1},
+            {"frame": 1, "phase": "recovery", "perturbation_id": 0, "exclusion_reasons": [], "label_valid": True, "keep": 0},
+            {"frame": 2, "phase": "recovery", "perturbation_id": 1, "exclusion_reasons": [], "label_valid": True, "keep": 0},
+            {"frame": 3, "phase": "clean", "perturbation_id": None, "exclusion_reasons": [], "label_valid": True, "keep": 0}]
+    perts = [Perturbation(0, 0, 0.2, 5, 100.0, outcome="timeout"), Perturbation(1, 10, -0.1, 3, 300.0, outcome="recovered")]
+    out = relabel_failed_recoveries(rows, perts)
+    assert out[1]["exclusion_reasons"] == ["recovery_failed"] and out[1]["keep"] == 3 and not out[1]["label_valid"]
+    assert out[0] == rows[0] and out[2] == rows[2] and out[3] == rows[3]
+    assert rows[1]["label_valid"] is True  # inputs untouched

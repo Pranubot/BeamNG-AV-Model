@@ -26,14 +26,14 @@ from .camera import SKY_THRESHOLD
 KEEP_CODES = {
     "perturbation": 1,
     "settling": 2,
-    "lane_departure": 3, "collision": 3, "stalled": 3,
+    "lane_departure": 3, "collision": 3, "stalled": 3, "recovery_failed": 3,
     "episode_start": 4,
     "sensor_missing": 5, "timing": 5,
     "off_route": 6, "command_invalid": 6,
 }
 # Which reason decides the primary code when several apply.
-KEEP_PRIORITY = ("sensor_missing", "timing", "off_route", "command_invalid", "collision", "lane_departure",
-                 "stalled", "perturbation", "settling", "episode_start")
+KEEP_PRIORITY = ("sensor_missing", "timing", "off_route", "command_invalid", "collision", "recovery_failed",
+                 "lane_departure", "stalled", "perturbation", "settling", "episode_start")
 
 DEPTH_UNITS_PER_M = 500.0  # uint16 depth PNG: 2 mm steps, up to 131 m; 0 = invalid (sky / out of range)
 OFF_ROUTE_M = 4.0  # farther than this from the planned lane line -> route/command no longer valid
@@ -62,17 +62,22 @@ class ExclusionState:
         self.stopped_since: float | None = None
 
     def update(self, speed: float, lateral: float, half_width: float, lane_target: float, damage: float,
-               missing: bool, t: float) -> list[str]:
+               missing: bool, t: float, perturbed: bool = False) -> list[str]:
+        # perturbed: the frame belongs to a perturbation or its recovery. Being
+        # off-centre is then the intended *state*, not the expert misbehaving
+        # (plan: exclude invalid actions, not every frame in a poor position),
+        # so lane_departure / off_route are not raised for it.
         reasons = []
         if missing:
             reasons.append("sensor_missing")
         if self.last_damage is not None and damage > self.last_damage + 1e-6:
             reasons.append("collision")
         self.last_damage = damage
-        if abs(lateral - lane_target) > OFF_ROUTE_M:
-            reasons.append("off_route")
-        elif lateral < -LANE_MARGIN_M or lateral > half_width + LANE_MARGIN_M:
-            reasons.append("lane_departure")  # left of the centre line, or past the road edge
+        if not perturbed:
+            if abs(lateral - lane_target) > OFF_ROUTE_M:
+                reasons.append("off_route")
+            elif lateral < -LANE_MARGIN_M or lateral > half_width + LANE_MARGIN_M:
+                reasons.append("lane_departure")  # left of the centre line, or past the road edge
         if not self.started:
             if speed >= self.start_speed:
                 self.started = True

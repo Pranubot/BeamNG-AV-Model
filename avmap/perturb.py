@@ -1,0 +1,186 @@
+"""Disengage-perturb-recover for recovery data (collection plan, section 4a).
+
+Re-sending the AI's script path after disabling it teleports the car back onto
+the path (0.40.6 ai.lua driveUsingPath), which would erase the off-centre state
+we want. Instead the AI stays engaged and a vehicle-Lua hook replaces its
+steering for the perturbation window: BeamNG's AI applies steering through the
+global ``input.event("steering", ..., "ai")`` (ai.lua driveCar), looked up at
+call time. When the override ends the AI recovers from wherever the car is,
+with its route and planning state intact.
+
+The hook also publishes, via electrics (polled with the Electrics sensor):
+``avmap_ai_steering`` (what the AI requested) and ``avmap_perturb_steering``
+(the override actually applied, 0 when none), so labels can be checked against
+what the simulator did.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from .episode import primary_keep
+from .routeplan import Maneuver
+
+# Installed once per vehicle (idempotent). rawget/rawset avoid strict-global warnings.
+LUA_INSTALL = """
+if not rawget(_G, 'avmapPerturb') then
+  rawset(_G, 'avmapPerturb', {steer = nil})
+  local origEvent = input.event
+  input.event = function(itype, ivalue, filter, angle, lockType, osClockHP, source)
+    if itype == "steering" and source == "ai" then
+      local st = rawget(_G, 'avmapPerturb')
+      electrics.values.avmap_ai_steering = ivalue
+      if st.steer ~= nil then
+        ivalue = st.steer
+        electrics.values.avmap_perturb_steering = ivalue
+      else
+        electrics.values.avmap_perturb_steering = 0
+      end
+    end
+    return origEvent(itype, ivalue, filter, angle, lockType, osClockHP, source)
+  end
+end
+""".strip()
+
+JUNCTION_BEFORE_M = 45.0  # no perturbation this close before a junction (command approach 30 m + margin)
+JUNCTION_AFTER_M = 15.0  # ...or this close after one
+ROUTE_START_M = 40.0
+
+
+def lua_set(steer: float) -> str:
+    if not -1.0 <= steer <= 1.0:
+        raise ValueError(f"steering override {steer} outside -1..1")
+    return f"rawget(_G, 'avmapPerturb').steer = {steer:.6f}"
+
+
+def lua_clear() -> str:
+    return "rawget(_G, 'avmapPerturb').steer = nil"
+
+
+def stretch_is_clear(maneuvers: list[Maneuver], progress_m: float) -> bool:
+    # Away from the route start and from every junction (plan: initially away
+    # from junctions, barriers and high-speed corners).
+    if progress_m < ROUTE_START_M:
+        return False
+    return all(not (m.junction_m - JUNCTION_BEFORE_M <= progress_m <= m.junction_m + JUNCTION_AFTER_M)
+               for m in maneuvers)
+
+
+@dataclass
+class Perturbation:
+    pid: int
+    start_frame: int  # first frame whose controls are overridden
+    steer: float
+    duration_frames: int
+    start_progress_m: float
+    end_frame: int | None = None  # last overridden frame
+    recovered_frame: int | None = None
+    outcome: str | None = None  # recovered | timeout | episode_end
+    max_abs_lane_err_m: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in asdict(self).items()}
+
+
+@dataclass(frozen=True)
+class Decision:
+    phase: str  # label for the frame just observed: clean | perturbation | handover | recovery
+    pid: int | None  # perturbation the frame belongs to
+    send: float | str | None  # override to apply before the next step: steering value, "clear", or None
+
+
+class PerturbationScheduler:
+    """Seeded schedule of steering overrides and the phase of every frame.
+
+    Call update() once per frame after observing it; apply ``send`` before the
+    next physics step. A frame's controls are those applied during the steps
+    leading to it, so the frame on which a perturbation is decided is still
+    clean, and the override starts with the next frame.
+    """
+
+    def __init__(self, rng: np.random.Generator, every_m: float = 80.0, steer_range=(0.05, 0.25),
+                 duration_range=(0.3, 1.0), hz: float = 10.0, min_speed: float = 4.0, recover_tol_m: float = 0.5,
+                 recover_hold_s: float = 1.0, recover_timeout_s: float = 8.0):
+        self.rng = rng
+        self.every_m = every_m
+        self.steer_range = steer_range
+        self.duration_range = duration_range
+        self.hz = hz
+        self.min_speed = min_speed
+        self.recover_tol_m = recover_tol_m
+        self.recover_hold_s = recover_hold_s
+        self.recover_timeout_s = recover_timeout_s
+        self.state = "idle"
+        self.perturbations: list[Perturbation] = []
+        self.next_trigger_m: float | None = None
+        self.frames_left = 0
+        self.recovery_t0 = self.hold_t0 = None
+
+    def _schedule_next(self, progress_m: float) -> None:
+        self.next_trigger_m = progress_m + self.every_m * self.rng.uniform(0.6, 1.4)
+
+    def update(self, frame: int, t: float, progress_m: float, speed: float, lane_err: float, clear: bool) -> Decision:
+        if self.next_trigger_m is None:
+            self._schedule_next(progress_m)
+        cur = self.perturbations[-1] if self.perturbations else None
+
+        if self.state == "perturbing":
+            cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+            self.frames_left -= 1
+            if self.frames_left == 0:
+                cur.end_frame = frame
+                self.state = "handover"
+                return Decision("perturbation", cur.pid, "clear")
+            return Decision("perturbation", cur.pid, None)
+
+        if self.state == "handover":
+            cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+            self.state, self.recovery_t0, self.hold_t0 = "recovering", t, None
+            return Decision("handover", cur.pid, None)
+
+        if self.state == "recovering":
+            cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+            if abs(lane_err) <= self.recover_tol_m:
+                self.hold_t0 = t if self.hold_t0 is None else self.hold_t0
+                if t - self.hold_t0 >= self.recover_hold_s:
+                    cur.outcome, cur.recovered_frame = "recovered", frame
+                    self.state = "idle"
+                    self._schedule_next(progress_m)
+            else:
+                self.hold_t0 = None
+            if self.state == "recovering" and t - self.recovery_t0 > self.recover_timeout_s:
+                cur.outcome = "timeout"
+                self.state = "idle"
+                self._schedule_next(progress_m)
+            return Decision("recovery", cur.pid, None)
+
+        # idle
+        if clear and speed >= self.min_speed and progress_m >= self.next_trigger_m:
+            steer = float(self.rng.uniform(*self.steer_range) * self.rng.choice([-1.0, 1.0]))
+            frames = max(int(round(self.rng.uniform(*self.duration_range) * self.hz)), 1)
+            self.perturbations.append(Perturbation(len(self.perturbations), frame + 1, steer, frames, progress_m))
+            self.state, self.frames_left = "perturbing", frames
+            return Decision("clean", None, steer)
+        return Decision("clean", None, None)
+
+    def finish(self) -> None:
+        # Episode ended mid-perturbation or mid-recovery.
+        if self.perturbations and self.perturbations[-1].outcome is None:
+            self.perturbations[-1].outcome = "episode_end"
+
+
+def relabel_failed_recoveries(rows: list[dict], perturbations: list[Perturbation]) -> list[dict]:
+    # Recovery frames of a perturbation the AI did not recover from (timeout,
+    # or the episode ended first) must not become expert labels (plan 4a).
+    # Returns new row dicts; the inputs are not modified.
+    failed = {p.pid for p in perturbations if p.outcome in ("timeout", "episode_end")}
+    out = []
+    for r in rows:
+        if r.get("perturbation_id") in failed and r.get("phase") in ("handover", "recovery") \
+                and "recovery_failed" not in r["exclusion_reasons"]:
+            reasons = [*r["exclusion_reasons"], "recovery_failed"]
+            r = {**r, "exclusion_reasons": reasons, "label_valid": False, "keep": primary_keep(reasons)}
+        out.append(r)
+    return out

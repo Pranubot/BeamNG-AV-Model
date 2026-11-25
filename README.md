@@ -145,4 +145,13 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 - [x] ORB-SLAM3 RGB-D on all 9 pilot-3 episodes (`tools/export_episode_slam`): 100% tracked, ATE
       0.77-1.45 m, drift 0.65-1.05%/100 m; scale 0.990-0.994 on every run (same ~0.8% RGB-D bias as
       the ring). Combined metro map (ring + streets) via `tools/build_map_viewer`
+- [x] Coverage route set `routes/stage1_cov` (`plan_routes --coverage 0.95`): 40 routes, 23.5 km, driving
+      every public metro street both ways (one-way streets in their legal direction): train 95.4%,
+      val 89.9%, test 83.7% of directed street length; no road shared across splits
+- [x] Recovery data (`collect --perturb`, plan 4a): the AI stays engaged and a vehicle-Lua hook
+      replaces its steering for 0.3-1.0 s (re-sending the AI path would teleport the car back).
+      Phases clean -> perturbation (keep 1) -> handover (keep 2) -> recovery (valid unless the AI
+      fails to recover within 8 s) -> clean; the hook reports the applied override and the AI's
+      own request per frame. Untested in the simulator
+- [ ] Pilot 4: perturbations + coverage routes in the simulator
 - [ ] Clean baseline collection with per-episode variation (plan section 12)

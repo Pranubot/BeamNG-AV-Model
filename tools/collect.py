@@ -26,6 +26,7 @@ import logging
 import math
 import sys
 import time
+import zlib
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -41,6 +42,8 @@ from beamng_harness.rig import SensorRig
 from avmap import config as cfg
 from avmap.episode import (DEPTH_UNITS_PER_M, KEEP_CODES, KEEP_PRIORITY, ExclusionState, ShardSink,
                            depth_png_bytes, derive_motion, primary_keep, rgb_png_bytes, sample_json, signed_offset)
+from avmap.perturb import (LUA_INSTALL, Decision, PerturbationScheduler, lua_clear, lua_set, relabel_failed_recoveries,
+                           stretch_is_clear)
 from avmap.route import PlannedRoute, RouteTracker
 from avmap.routeplan import CommandSchedule, Maneuver
 from avmap.sim import ELECTRICS_KEYS, capture_adhoc, measure_sensor_offsets, start_path_driver, summarize_offsets
@@ -68,12 +71,21 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--off-route-seconds", type=float, default=3.0, help="...for this long")
     p.add_argument("--extrinsics-every", type=int, default=100)
     p.add_argument("--writers", type=int, default=6)
+    p.add_argument("--route-set", default=ROUTE_DIR, help="routes/<set> (stage1 = validated set, stage1_cov = coverage)")
+    p.add_argument("--perturb", action="store_true",
+                   help="add disengage-perturb-recover events (steering override while the AI stays engaged)")
+    p.add_argument("--perturb-every-m", type=float, default=80.0, help="mean spacing between perturbations")
+    p.add_argument("--perturb-steer", type=float, nargs=2, default=(0.05, 0.25), metavar=("MIN", "MAX"),
+                   help="override magnitude range (normalized steering, random sign)")
+    p.add_argument("--perturb-duration", type=float, nargs=2, default=(0.3, 1.0), metavar=("MIN", "MAX"),
+                   help="override duration range (s)")
+    p.add_argument("--perturb-seed", type=int, default=0, help="combined with the episode id for each schedule")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args()
 
 
-def resolve_routes(names: list[str]) -> list[str]:
-    manifest = json.loads((cfg.ROUTES_DIR / ROUTE_DIR / "manifest.json").read_text(encoding="utf-8"))
+def resolve_routes(names: list[str], route_set: str = ROUTE_DIR) -> list[str]:
+    manifest = json.loads((cfg.ROUTES_DIR / route_set / "manifest.json").read_text(encoding="utf-8"))
     ids = [r["route_id"] for r in manifest["routes"]]
     out: list[str] = []
     for n in names:
@@ -97,7 +109,8 @@ class Episode:
 
     def __init__(self, bng: BeamNGpy, hcfg, args, route_id: str, episode_id: str, out: Path):
         self.bng, self.hcfg, self.args = bng, hcfg, args
-        self.route = PlannedRoute.load(f"{ROUTE_DIR}/{route_id}")
+        self.route_set = getattr(args, "route_set", ROUTE_DIR)
+        self.route = PlannedRoute.load(f"{self.route_set}/{route_id}")
         self.route_id, self.episode_id, self.out = route_id, episode_id, out
         self.maneuvers = [Maneuver(**m) for m in self.route.raw["maneuvers"]]
         self.speed_kph = args.speed_kph or self.route.raw.get("speed_kph", 30.0)
@@ -106,6 +119,13 @@ class Episode:
         self.dt = 1.0 / hcfg.capture.hz
         self.rows: list[dict] = []
         self.offsets: list[dict] = []
+        self.scheduler: PerturbationScheduler | None = None
+        if getattr(args, "perturb", False):
+            seed = [int(args.perturb_seed), int(zlib.crc32(episode_id.encode()))]  # reproducible per episode
+            self.scheduler = PerturbationScheduler(
+                np.random.default_rng(seed), every_m=args.perturb_every_m, steer_range=tuple(args.perturb_steer),
+                duration_range=tuple(args.perturb_duration), hz=hcfg.capture.hz)
+            self.perturb_seed = seed
 
     def setup(self) -> None:
         hc, r = self.hcfg, self.route
@@ -136,6 +156,8 @@ class Episode:
         # start_path_driver steps the sim (map wait + engagement); count those steps from the timer
         self.ego.sensors.poll("timer")
         self.step = int(round(float(self.ego.sensors["timer"]["time"]) * hc.capture.steps_per_second))
+        if self.scheduler is not None:
+            self.ego.queue_lua_command(LUA_INSTALL)  # steering-override hook (avmap.perturb)
 
     def run(self) -> str:
         a, r, c = self.args, self.route, self.cam_cfg
@@ -163,15 +185,23 @@ class Episode:
                 lane_target = a.lane_fraction * r.points[tracker.index, 3]
                 speed = float(np.linalg.norm(st["vel"]))
                 command, to_junction, cmd_progress = schedule.update(tracker.travelled)
+                decision = Decision("clean", None, None)
+                if self.scheduler is not None:
+                    decision = self.scheduler.update(frame, sim_time, cmd_progress, speed, lateral - lane_target,
+                                                     stretch_is_clear(self.maneuvers, cmd_progress))
                 reasons = excl.update(speed, lateral, r.points[tracker.index, 3] / 2, lane_target, damage,
-                                      bool(missing), sim_time)
+                                      bool(missing), sim_time, perturbed=decision.phase != "clean")
+                reasons += {"perturbation": ["perturbation"], "handover": ["settling"]}.get(decision.phase, [])
                 yaw = math.atan2(st["dir"][1], st["dir"][0])
                 self.rows.append(self.row(frame, sim_time, time.monotonic() - t_wall0, st, el, damage, speed,
                                           tracker, lateral, lane_target, heading, yaw, command, to_junction,
-                                          reasons, missing, cmd_progress))
+                                          reasons, missing, cmd_progress, decision))
+                if decision.send is not None:  # applied before the next physics step
+                    self.ego.queue_lua_command(lua_clear() if decision.send == "clear" else lua_set(decision.send))
                 key = f"{self.episode_id}/{frame:06d}"
+                # Labels live in telemetry.parquet only: recovery outcomes can relabel frames after the fact.
                 meta = sample_json(episode_id=self.episode_id, frame=frame, sim_time=round(sim_time, 4),
-                                   command=command, keep=primary_keep(reasons), label_valid=not reasons)
+                                   command=command)
                 if not missing:
                     sink.submit(key, lambda col=captured["colour"], dep=captured["depth"], m=meta: {
                         "png": rgb_png_bytes(col, w, h), "depth.png": depth_png_bytes(
@@ -209,11 +239,16 @@ class Episode:
         finally:
             self.shards = sink.close()
             self.wall = time.monotonic() - t_wall0
+            if self.scheduler is not None:
+                self.scheduler.finish()
+                self.ego.queue_lua_command(lua_clear())
             self.cam.remove()
         return termination
 
     def row(self, frame, sim_time, wall, st, el, damage, speed, tracker, lateral, lane_target, heading, yaw,
-            command, to_junction, reasons, missing, cmd_progress) -> dict:
+            command, to_junction, reasons, missing, cmd_progress, decision: Decision | None = None) -> dict:
+        decision = decision or Decision("clean", None, None)
+        pert = self.scheduler.perturbations[decision.pid] if decision.pid is not None else None
         pos, d, up, vel, q = vec(st["pos"]), vec(st["dir"]), vec(st["up"]), vec(st["vel"]), vec(st["rotation"])
         herr = (yaw - heading + math.pi) % (2 * math.pi) - math.pi
         out = {
@@ -225,7 +260,12 @@ class Episode:
             **{f"quat_{k}": v for k, v in zip("xyzw", q)},
             "speed": speed, "damage": damage,
             **{k: (float(el[k]) if isinstance(el.get(k), (int, float)) else el.get(k)) for k in ELECTRICS_KEYS},
-            "controller_source": "ai", "phase": "clean",
+            "controller_source": "perturbation" if decision.phase == "perturbation" else "ai",
+            "phase": decision.phase, "perturbation_id": decision.pid,
+            "perturb_steer_cmd": pert.steer if pert is not None and decision.phase == "perturbation" else None,
+            # from the vehicle-Lua hook: AI's own request and the override actually applied (0 = none)
+            "ai_steering_request": el.get("avmap_ai_steering"),
+            "perturb_steering_applied": el.get("avmap_perturb_steering"),
             "route_index": tracker.index, "progress_m": round(tracker.travelled, 2),
             "lateral_m": round(lateral, 3), "lane_target_m": round(lane_target, 3),
             "heading_error_rad": round(herr, 4), "command": command,
@@ -238,7 +278,8 @@ class Episode:
         return out
 
     def write(self, termination: str, extra_meta: dict) -> dict:
-        df = pd.DataFrame(self.rows)
+        perts = self.scheduler.perturbations if self.scheduler is not None else []
+        df = pd.DataFrame(relabel_failed_recoveries(self.rows, perts))
         if len(df) >= 3:
             yaw_rate, a_long, a_lat = derive_motion(df["sim_time"].to_numpy(),
                                                     df[["dir_x", "dir_y", "dir_z"]].to_numpy(),
@@ -270,6 +311,18 @@ class Episode:
                          "rule": "from the planned route at graph branch points; active approach_m before to "
                                  "exit_m after the junction", "maneuvers": self.route.raw["maneuvers"]},
             "keep_codes": KEEP_CODES, "keep_priority": list(KEEP_PRIORITY),
+            "route_set": self.route_set,
+            "perturbation": None if self.scheduler is None else {
+                "method": "steering override via a vehicle-Lua input.event hook while the AI stays engaged "
+                          "(avmap.perturb); phases clean -> perturbation (keep 1) -> handover (settling, keep 2) "
+                          "-> recovery (valid unless recovery_failed) -> clean",
+                "seed": self.perturb_seed, "every_m": self.args.perturb_every_m,
+                "steer_range": list(self.args.perturb_steer), "duration_range_s": list(self.args.perturb_duration),
+                "recover_tol_m": self.scheduler.recover_tol_m, "recover_hold_s": self.scheduler.recover_hold_s,
+                "recover_timeout_s": self.scheduler.recover_timeout_s,
+                "events": [p.to_dict() for p in perts],
+                "outcomes": {k: sum(p.outcome == k for p in perts) for k in ("recovered", "timeout", "episode_end")},
+            },
             "conventions": {
                 "world": "BeamNG right-handed, Z up, metres", "quaternion": "x, y, z, w (BeamNG state.rotation); BeamNG convention: forward = "
                               "q^-1 * (0,-1,0), i.e. q is the inverse of the usual body-to-world rotation "
@@ -295,7 +348,7 @@ def main() -> int:
     hcfg = load_config(args.config)
     if len(hcfg.rig.cameras) != 1:
         raise SystemExit("the stage-1 collector expects exactly one camera in the rig")
-    routes = resolve_routes(args.routes)
+    routes = resolve_routes(args.routes, args.route_set)
     run = args.run_name or datetime.now().strftime("%Y%m%d_%H%M%S")
     root = cfg.REPO_ROOT / hcfg.capture.output_dir / run
     if root.exists():

@@ -109,7 +109,12 @@ def check_episode(ep_dir: Path, n_decode: int) -> tuple[list[str], dict]:
     due = Counter(m["command"] for m in meta["commands"]["maneuvers"] if m["start_m"] <= reached)
     if seen != due:
         errors.append(f"{eid}: commanded junctions {dict(seen)} != planned within {reached:.0f} m {dict(due)}")
-    lat_err = (tel["lateral_m"] - tel["lane_target_m"]).abs()
+    clean = tel[tel["phase"] == "clean"] if "phase" in tel else tel  # perturbations would inflate lane error
+    lat_err = (clean["lateral_m"] - clean["lane_target_m"]).abs()
+    if meta.get("perturbation"):
+        e, p = check_perturbations(tel, meta)
+        errors += [f"{eid}: {x}" for x in e]
+        stats["perturbation"] = p
     stats.update({
         "valid": float(tel["label_valid"].mean()), "reasons": dict(reasons), "command_frames": cmd_frames,
         "junctions": dict(seen), "planned_junctions": dict(planned), "progress_m": round(float(reached), 1),
@@ -118,6 +123,31 @@ def check_episode(ep_dir: Path, n_decode: int) -> tuple[list[str], dict]:
         "realtime": float(len(tel) / meta["sim"]["hz"] / max(meta["wall_seconds"], 1e-9)),
         "bytes_per_frame": sum(s["bytes"] for s in meta["shards"]) / max(len(tel), 1),
     })
+    return errors, stats
+
+
+def check_perturbations(tel: pd.DataFrame, meta: dict) -> tuple[list[str], dict]:
+    # Phases and outcomes, and whether the simulator applied the overrides the
+    # labels claim (perturb_steering_applied comes from the vehicle-Lua hook).
+    errors: list[str] = []
+    events = meta["perturbation"]["events"]
+    phases = tel["phase"].value_counts().to_dict()
+    pert = tel[tel["phase"] == "perturbation"]
+    applied = pd.to_numeric(tel["perturb_steering_applied"], errors="coerce")
+    on = applied.fillna(0).abs() > 1e-6
+    labelled_on = tel["phase"] == "perturbation"
+    if len(pert) and applied.notna().sum() == 0:
+        errors.append("no perturb_steering_applied values: the steering hook did not report (installed?)")
+    elif len(pert) and not on[labelled_on].any():
+        errors.append(f"{len(pert)} perturbation frames but the simulator never applied an override")
+    recovery = tel[tel["phase"] == "recovery"]
+    stats = {
+        "events": len(events), "outcomes": meta["perturbation"]["outcomes"], "phase_frames": phases,
+        "applied_matches_label": float((on == labelled_on).mean()),
+        "applied_but_unlabelled": int((on & ~labelled_on).sum()), "labelled_not_applied": int((~on & labelled_on).sum()),
+        "max_lane_err_m": [round(e["max_abs_lane_err_m"], 2) for e in events],
+        "recovery_valid_frames": int(recovery["label_valid"].sum()),
+    }
     return errors, stats
 
 
@@ -143,6 +173,13 @@ def main() -> int:
             log.info("    lane error p50 %.2f m p95 %.2f m | %.1f km/h | %.2fx realtime | %.0f KB/frame",
                      s["lane_err_p50"], s["lane_err_p95"], s["speed_kph_p50"], s["realtime"],
                      s["bytes_per_frame"] / 1024)
+        if "perturbation" in s:
+            p = s["perturbation"]
+            log.info("    perturbations: %d events %s | phases %s | %d valid recovery frames", p["events"],
+                     p["outcomes"], p["phase_frames"], p["recovery_valid_frames"])
+            log.info("    override applied vs label: %.1f%% agree (applied-unlabelled %d, labelled-not-applied %d) | "
+                     "max lane error per event %s", 100 * p["applied_matches_label"], p["applied_but_unlabelled"],
+                     p["labelled_not_applied"], p["max_lane_err_m"])
     df = pd.DataFrame(rows)
     if len(df):
         log.info("\nby split: %s", df.groupby("split")["frames"].sum().to_dict())
