@@ -38,6 +38,8 @@ KEEP_PRIORITY = ("sensor_missing", "timing", "off_route", "command_invalid", "co
 DEPTH_UNITS_PER_M = 500.0  # uint16 depth PNG: 2 mm steps, up to 131 m; 0 = invalid (sky / out of range)
 OFF_ROUTE_M = 4.0  # farther than this from the planned lane line -> route/command no longer valid
 LANE_MARGIN_M = 0.3  # lateral slack before a centre-line or road-edge crossing counts
+COLLISION_MIN_DAMAGE = 1.0  # damage rise per frame that counts as contact (pilot 5: 0.05 at start-up
+                            # was suspension settling, not a collision)
 
 
 def primary_keep(reasons: list[str]) -> int:
@@ -70,7 +72,7 @@ class ExclusionState:
         reasons = []
         if missing:
             reasons.append("sensor_missing")
-        if self.last_damage is not None and damage > self.last_damage + 1e-6:
+        if self.last_damage is not None and damage - self.last_damage >= COLLISION_MIN_DAMAGE:
             reasons.append("collision")
         self.last_damage = damage
         if not perturbed:

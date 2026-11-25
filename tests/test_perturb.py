@@ -44,8 +44,13 @@ def test_scheduler_runs_perturb_handover_recover_cycle():
 
 
 def test_scheduler_marks_timeout_when_car_never_recovers():
+    # Settled in lane until the first override, then stuck 3 m off and never back.
     sched = PerturbationScheduler(np.random.default_rng(1), every_m=20.0, recover_timeout_s=2.0)
-    run(sched, 120, lambda f: 3.0)  # never back in lane
+    err = 0.0
+    for f in range(160):
+        r = sched.update(f, f * 0.1, 60 + f * 0.8, 8.0, err, clear=True)
+        if r.send not in (None, "clear"):
+            err = 3.0
     assert sched.perturbations and sched.perturbations[0].outcome == "timeout"
 
 
@@ -105,4 +110,39 @@ def test_scheduler_cuts_an_override_short_when_the_car_drifts_too_far():
 
 def test_default_perturbations_are_mild():
     sched = PerturbationScheduler(np.random.default_rng(0))
-    assert sched.steer_range == (0.03, 0.10) and sched.duration_range == (0.3, 0.6) and sched.max_lane_err_m == 1.0
+    assert sched.steer_range == (0.03, 0.10) and sched.duration_range == (0.3, 0.6)
+    assert sched.max_lane_err_m == 1.2 and sched.min_edge_gap_m == 1.8 and sched.kerb_scale == 0.6
+
+
+def test_scheduler_waits_until_the_car_has_settled_in_its_lane():
+    sched = PerturbationScheduler(np.random.default_rng(0), every_m=5.0)
+    # 1.8 m off target (still settling after a corner): no perturbation may start
+    for f in range(40):
+        assert sched.update(f, f * 0.1, 60 + f, 8.0, 1.8, clear=True, edge_gap=3.0).send is None
+    # back within 0.6 m: starts only after holding it for 1 s (10 frames)
+    starts = [f for f in range(40, 80) if sched.update(f, f * 0.1, 60 + f, 8.0, 0.3, clear=True, edge_gap=3.0).send]
+    assert starts and starts[0] >= 50
+
+
+def test_kerb_side_cutoff_uses_room_to_the_road_edge():
+    # Positive steering pushes right (toward the kerb). Edge gap shrinks 0.3 m per overridden frame.
+    sched = PerturbationScheduler(np.random.default_rng(5), every_m=5.0, steer_range=(0.1, 0.1),
+                                  duration_range=(1.0, 1.0), min_edge_gap_m=1.8)
+    gap, active, events = 3.0, False, []
+    for f in range(200):
+        r = sched.update(f, f * 0.1, 60 + f, 8.0, 3.0 - gap, clear=True, edge_gap=gap)
+        if r.send is not None:
+            active = r.send != "clear"
+            if active:
+                events.append(r.send)
+        push = 0.3 if active and r.send != "clear" and sched.perturbations[-1].steer > 0 else 0.0
+        gap = gap - push if active else min(gap + 0.2, 3.0)
+    kerbward = [p for p in sched.perturbations if p.steer > 0]
+    assert kerbward and all(p.min_edge_gap_m >= 1.8 - 0.3 for p in kerbward)   # cut within one frame of 1.8 m
+    assert all(abs(s) <= 0.1 * 0.6 + 1e-9 for s in events if s > 0)            # kerb-ward overrides scaled down
+
+
+def test_no_perturbation_without_room_to_the_kerb():
+    sched = PerturbationScheduler(np.random.default_rng(0), every_m=5.0)
+    for f in range(100):
+        assert sched.update(f, f * 0.1, 60 + f, 8.0, 0.0, clear=True, edge_gap=2.0).send is None  # < 1.8 + 0.6

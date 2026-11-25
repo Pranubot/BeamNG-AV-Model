@@ -47,6 +47,10 @@ end
 JUNCTION_BEFORE_M = 45.0  # no perturbation this close before a junction (command approach 30 m + margin)
 JUNCTION_AFTER_M = 15.0  # ...or this close after one
 ROUTE_START_M = 40.0
+# Positive normalized steering pushes the car right, toward the kerb in right-hand
+# traffic (pilot 5: 8 of 10 events with clear movement; the other two started
+# unsettled). Kerb-ward overrides are weaker and guarded by the room to the edge.
+KERB_STEER_SIGN = 1.0
 
 
 def lua_set(steer: float) -> str:
@@ -78,8 +82,10 @@ class Perturbation:
     end_frame: int | None = None  # last overridden frame
     recovered_frame: int | None = None
     outcome: str | None = None  # recovered | timeout | episode_end
-    cut_short: bool = False  # ended early: the car reached max_lane_err_m
+    cut_short: bool = False  # ended early by a safety limit (lane error or room to the kerb)
     max_abs_lane_err_m: float = 0.0
+    start_lane_err_m: float = 0.0  # where the car was when the override began (its own effect = the change)
+    min_edge_gap_m: float | None = None  # closest the car's centre came to the road edge (None: not measured)
 
     def to_dict(self) -> dict:
         return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in asdict(self).items()}
@@ -103,10 +109,18 @@ class PerturbationScheduler:
 
     def __init__(self, rng: np.random.Generator, every_m: float = 80.0, steer_range=(0.03, 0.10),
                  duration_range=(0.3, 0.6), hz: float = 10.0, min_speed: float = 4.0, recover_tol_m: float = 0.5,
-                 recover_hold_s: float = 1.0, recover_timeout_s: float = 8.0, max_lane_err_m: float = 1.0):
-        # Defaults after pilot 4: 0.05-0.25 for up to 1.0 s replaced the AI's steering long enough to
-        # put the car into a kerbside lamp post (~2 m of margin when driving 2.75 m right of centre).
-        # max_lane_err_m ends an override early once the car is that far from its lane target.
+                 recover_hold_s: float = 1.0, recover_timeout_s: float = 8.0, max_lane_err_m: float = 1.2,
+                 min_edge_gap_m: float = 1.8, start_edge_margin_m: float = 0.6, settle_tol_m: float = 0.6,
+                 settle_s: float = 1.0, kerb_scale: float = 0.6):
+        # Pilot 4: 0.05-0.25 for up to 1.0 s put the car into a kerbside lamp post.
+        # Pilot 5 (0.03-0.10, 0.3-0.6 s, 1.0 m symmetric cut-off): overrides themselves were mild, but
+        # several started while the car was still ~1.8 m off target after a corner, and four events
+        # left only 0.6-1.0 m between the car's centre and the road edge (wheels at the kerb).
+        # So: start only when settled (within settle_tol_m for settle_s); on the kerb side cut on the
+        # room to the edge (min_edge_gap_m, centre-to-edge; ~0.85 m tyre margin for the etk800) and
+        # start only with min_edge_gap_m + start_edge_margin_m of room; kerb-ward overrides scaled by
+        # kerb_scale; on the centre side (empty opposite lane) cut at max_lane_err_m. Without edge_gap
+        # max_lane_err_m applies to both sides.
         self.rng = rng
         self.every_m = every_m
         self.steer_range = steer_range
@@ -117,37 +131,55 @@ class PerturbationScheduler:
         self.recover_hold_s = recover_hold_s
         self.recover_timeout_s = recover_timeout_s
         self.max_lane_err_m = max_lane_err_m
+        self.min_edge_gap_m = min_edge_gap_m
+        self.start_edge_margin_m = start_edge_margin_m
+        self.settle_tol_m = settle_tol_m
+        self.settle_s = settle_s
+        self.kerb_scale = kerb_scale
         self.state = "idle"
         self.perturbations: list[Perturbation] = []
         self.next_trigger_m: float | None = None
         self.frames_left = 0
         self.recovery_t0 = self.hold_t0 = None
+        self.settled_since: float | None = None
 
     def _schedule_next(self, progress_m: float) -> None:
         self.next_trigger_m = progress_m + self.every_m * self.rng.uniform(0.6, 1.4)
 
-    def update(self, frame: int, t: float, progress_m: float, speed: float, lane_err: float, clear: bool) -> Decision:
+    def _too_far(self, lane_err: float, edge_gap: float | None) -> bool:
+        if edge_gap is None:
+            return abs(lane_err) >= self.max_lane_err_m
+        return lane_err <= -self.max_lane_err_m or edge_gap < self.min_edge_gap_m
+
+    def _track(self, cur: Perturbation, lane_err: float, edge_gap: float | None) -> None:
+        cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+        if edge_gap is not None:
+            cur.min_edge_gap_m = edge_gap if cur.min_edge_gap_m is None else min(cur.min_edge_gap_m, edge_gap)
+
+    def update(self, frame: int, t: float, progress_m: float, speed: float, lane_err: float, clear: bool,
+               edge_gap: float | None = None) -> Decision:
+        # lane_err: signed offset from the lane target, positive toward the kerb (right).
+        # edge_gap: room from the car's centre to the road edge on the kerb side (m), if known.
         if self.next_trigger_m is None:
             self._schedule_next(progress_m)
         cur = self.perturbations[-1] if self.perturbations else None
 
         if self.state == "perturbing":
-            cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+            self._track(cur, lane_err, edge_gap)
             self.frames_left -= 1
-            too_far = abs(lane_err) >= self.max_lane_err_m
-            if self.frames_left == 0 or too_far:
+            if self.frames_left == 0 or self._too_far(lane_err, edge_gap):
                 cur.end_frame, cur.cut_short = frame, self.frames_left > 0
                 self.state = "handover"
                 return Decision("perturbation", cur.pid, "clear")
             return Decision("perturbation", cur.pid, None)
 
         if self.state == "handover":
-            cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+            self._track(cur, lane_err, edge_gap)
             self.state, self.recovery_t0, self.hold_t0 = "recovering", t, None
             return Decision("handover", cur.pid, None)
 
         if self.state == "recovering":
-            cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
+            self._track(cur, lane_err, edge_gap)
             if abs(lane_err) <= self.recover_tol_m:
                 self.hold_t0 = t if self.hold_t0 is None else self.hold_t0
                 if t - self.hold_t0 >= self.recover_hold_s:
@@ -162,11 +194,21 @@ class PerturbationScheduler:
                 self._schedule_next(progress_m)
             return Decision("recovery", cur.pid, None)
 
-        # idle
-        if clear and speed >= self.min_speed and progress_m >= self.next_trigger_m:
-            steer = float(self.rng.uniform(*self.steer_range) * self.rng.choice([-1.0, 1.0]))
+        # idle: start only when the car has settled in its lane and has room to the kerb
+        if abs(lane_err) <= self.settle_tol_m:
+            self.settled_since = t if self.settled_since is None else self.settled_since
+        else:
+            self.settled_since = None
+        settled = self.settled_since is not None and t - self.settled_since >= self.settle_s
+        room = edge_gap is None or edge_gap >= self.min_edge_gap_m + self.start_edge_margin_m
+        if clear and settled and room and speed >= self.min_speed and progress_m >= self.next_trigger_m:
+            sign = float(self.rng.choice([-1.0, 1.0]))
+            magnitude = float(self.rng.uniform(*self.steer_range)) * (self.kerb_scale if sign == KERB_STEER_SIGN else 1.0)
+            steer = sign * magnitude
             frames = max(int(round(self.rng.uniform(*self.duration_range) * self.hz)), 1)
-            self.perturbations.append(Perturbation(len(self.perturbations), frame + 1, steer, frames, progress_m))
+            self.perturbations.append(Perturbation(len(self.perturbations), frame + 1, steer, frames, progress_m,
+                                                   start_lane_err_m=lane_err, min_edge_gap_m=edge_gap))
+            self.settled_since = None
             self.state, self.frames_left = "perturbing", frames
             return Decision("clean", None, steer)
         return Decision("clean", None, None)

@@ -158,5 +158,14 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       Now: 0.03-0.10 for 0.3-0.6 s, overrides end early once the car is 1.0 m off its lane target,
       episodes end on a collision (damage jump), and telemetry is appended per frame
       (telemetry.jsonl) so a hard stop keeps it
-- [ ] Pilot 5: milder perturbations on the same routes
+- [x] Pilot 5 (`data/stage1/pilot5`, 5 coverage routes): the hook works (override applied on exactly
+      the labelled frames, 100%), 24 of 26 perturbations recovered (2 ran into the route end), 490
+      valid recovery frames, every route arrived. But several overrides started while the car was
+      still ~1.8 m off target after a corner, and four events left only 0.6-1.0 m between the car's
+      centre and the road edge. Now: start only when settled (within 0.6 m for 1 s); kerb side cut on
+      the room to the edge (1.8 m) and start only with 2.4 m of room; kerb-ward (positive) steering
+      scaled to 60%; centre side cut at 1.2 m. Checker compares every frame's command with the plan
+      (two adjacent same-command junctions with overlapping windows had failed the segment count);
+      damage below 1 unit per frame is no longer a collision
+- [ ] Pilot 6: settled, kerb-guarded perturbations on the same routes
 - [ ] Clean baseline collection with per-episode variation (plan section 12)

@@ -89,3 +89,12 @@ def test_perturbed_frames_are_not_flagged_for_their_position_but_collisions_stil
                      perturbed=True) == ["collision"]
     assert primary_keep(["recovery_failed", "lane_departure"]) == 3
     assert primary_keep(["perturbation"]) == 1 and primary_keep(["settling"]) == 2
+
+
+def test_tiny_damage_at_start_up_is_not_a_collision():
+    st = ExclusionState(start_speed=2.0)
+    st.update(speed=0.3, lateral=2.7, half_width=5.5, lane_target=2.7, damage=0.0, missing=False, t=0.0)
+    assert "collision" not in st.update(speed=0.5, lateral=2.7, half_width=5.5, lane_target=2.7, damage=0.05,
+                                        missing=False, t=0.1)  # pilot 5 train_03: suspension settling
+    assert "collision" in st.update(speed=5, lateral=2.7, half_width=5.5, lane_target=2.7, damage=40.0,
+                                    missing=False, t=0.2)

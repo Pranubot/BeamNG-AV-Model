@@ -26,6 +26,7 @@ import pandas as pd
 from PIL import Image
 
 from avmap import config as cfg
+from avmap.routeplan import Maneuver, command_at
 
 log = logging.getLogger("check_episodes")
 
@@ -106,9 +107,24 @@ def check_episode(ep_dir: Path, n_decode: int) -> tuple[list[str], dict]:
         if c != "follow_lane":
             seen[c] += 1
     reached = tel["progress_m"].max()
-    due = Counter(m["command"] for m in meta["commands"]["maneuvers"] if m["start_m"] <= reached)
-    if seen != due:
-        errors.append(f"{eid}: commanded junctions {dict(seen)} != planned within {reached:.0f} m {dict(due)}")
+    mans = [Maneuver(**m) for m in meta["commands"]["maneuvers"]]
+    if "command_progress_m" in tel:
+        # Every frame's command must be what the plan gives at its progress. (Counting command
+        # segments fails when adjacent junctions with the same command have overlapping windows:
+        # pilot 5 had two "straight" junctions 22-30 m apart, one continuous segment.)
+        expected = tel["command_progress_m"].map(lambda p: command_at(mans, p)[0])
+        wrong = tel[tel["command"] != expected]
+        if len(wrong):
+            errors.append(f"{eid}: {len(wrong)} frames with a command other than the plan's "
+                          f"(first at frame {int(wrong['frame'].iloc[0])})")
+        missed = [m for m in mans if m.start_m <= tel["command_progress_m"].max()
+                  and not ((tel["command_progress_m"].between(m.start_m, m.end_m)) & (tel["command"] == m.command)).any()]
+        if missed:
+            errors.append(f"{eid}: planned junctions never commanded: {[(round(m.junction_m), m.command) for m in missed]}")
+    else:  # episodes recorded before command_progress_m existed
+        due = Counter(m.command for m in mans if m.start_m <= reached)
+        if seen != due:
+            errors.append(f"{eid}: commanded junctions {dict(seen)} != planned within {reached:.0f} m {dict(due)}")
     clean = tel[tel["phase"] == "clean"] if "phase" in tel else tel  # perturbations would inflate lane error
     lat_err = (clean["lateral_m"] - clean["lane_target_m"]).abs()
     if meta.get("perturbation"):
@@ -143,6 +159,16 @@ def interrupted_summary(ep: Path) -> str:
     return msg
 
 
+def push_from_start(tel: pd.DataFrame, event: dict) -> float:
+    # Signed largest excursion of the lane error from its value when the override began
+    # (positive toward the kerb), over the event's perturbation, handover and recovery frames.
+    g = tel[tel["perturbation_id"] == event["pid"]]
+    if g.empty:
+        return 0.0
+    d = (g["lateral_m"] - g["lane_target_m"]) - event.get("start_lane_err_m", 0.0)
+    return float(d.loc[d.abs().idxmax()])
+
+
 def check_perturbations(tel: pd.DataFrame, meta: dict) -> tuple[list[str], dict]:
     # Phases and outcomes, and whether the simulator applied the overrides the
     # labels claim (perturb_steering_applied comes from the vehicle-Lua hook).
@@ -163,6 +189,10 @@ def check_perturbations(tel: pd.DataFrame, meta: dict) -> tuple[list[str], dict]
         "applied_matches_label": float((on == labelled_on).mean()),
         "applied_but_unlabelled": int((on & ~labelled_on).sum()), "labelled_not_applied": int((~on & labelled_on).sum()),
         "max_lane_err_m": [round(e["max_abs_lane_err_m"], 2) for e in events],
+        # what each override itself did: largest change of lane error from where it started
+        "push_m": [round(push_from_start(tel, e), 2) for e in events],
+        "min_edge_gap_m": [None if e.get("min_edge_gap_m") is None else round(e["min_edge_gap_m"], 2) for e in events],
+        "cut_short": sum(bool(e.get("cut_short")) for e in events),
         "recovery_valid_frames": int(recovery["label_valid"].sum()),
     }
     return errors, stats
@@ -195,9 +225,10 @@ def main() -> int:
             p = s["perturbation"]
             log.info("    perturbations: %d events %s | phases %s | %d valid recovery frames", p["events"],
                      p["outcomes"], p["phase_frames"], p["recovery_valid_frames"])
-            log.info("    override applied vs label: %.1f%% agree (applied-unlabelled %d, labelled-not-applied %d) | "
-                     "max lane error per event %s", 100 * p["applied_matches_label"], p["applied_but_unlabelled"],
-                     p["labelled_not_applied"], p["max_lane_err_m"])
+            log.info("    override applied vs label: %.1f%% agree (applied-unlabelled %d, labelled-not-applied %d)",
+                     100 * p["applied_matches_label"], p["applied_but_unlabelled"], p["labelled_not_applied"])
+            log.info("    push per event (m, + toward kerb) %s | closest to road edge (m) %s | cut short %d",
+                     p["push_m"], p["min_edge_gap_m"], p["cut_short"])
     df = pd.DataFrame(rows)
     if len(df):
         log.info("\nby split: %s", df.groupby("split")["frames"].sum().to_dict())

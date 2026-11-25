@@ -80,8 +80,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--perturb-duration", type=float, nargs=2, default=(0.3, 0.6), metavar=("MIN", "MAX"),
                    help="override duration range (s)")
     p.add_argument("--perturb-seed", type=int, default=0, help="combined with the episode id for each schedule")
-    p.add_argument("--perturb-max-lane-err", type=float, default=1.0,
-                   help="end an override early once the car is this far (m) from its lane target")
+    p.add_argument("--perturb-max-lane-err", type=float, default=1.2,
+                   help="centre side: end an override early once the car is this far (m) from its lane target")
+    p.add_argument("--perturb-min-edge-gap", type=float, default=1.8,
+                   help="kerb side: end an override once the car's centre is this close (m) to the road edge")
     p.add_argument("--abort-damage", type=float, default=1000.0,
                    help="end the episode when damage rises by this much in one frame (a collision)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -129,7 +131,7 @@ class Episode:
             self.scheduler = PerturbationScheduler(
                 np.random.default_rng(seed), every_m=args.perturb_every_m, steer_range=tuple(args.perturb_steer),
                 duration_range=tuple(args.perturb_duration), hz=hcfg.capture.hz,
-                max_lane_err_m=args.perturb_max_lane_err)
+                max_lane_err_m=args.perturb_max_lane_err, min_edge_gap_m=args.perturb_min_edge_gap)
             self.perturb_seed = seed
 
     def setup(self) -> None:
@@ -196,8 +198,9 @@ class Episode:
                 command, to_junction, cmd_progress = schedule.update(tracker.travelled)
                 decision = Decision("clean", None, None)
                 if self.scheduler is not None:
+                    edge_gap = r.points[tracker.index, 3] / 2 - lateral  # car centre to the kerb-side road edge
                     decision = self.scheduler.update(frame, sim_time, cmd_progress, speed, lateral - lane_target,
-                                                     stretch_is_clear(self.maneuvers, cmd_progress))
+                                                     stretch_is_clear(self.maneuvers, cmd_progress), edge_gap)
                 reasons = excl.update(speed, lateral, r.points[tracker.index, 3] / 2, lane_target, damage,
                                       bool(missing), sim_time, perturbed=decision.phase != "clean")
                 reasons += {"perturbation": ["perturbation"], "handover": ["settling"]}.get(decision.phase, [])
@@ -336,7 +339,8 @@ class Episode:
                 "steer_range": list(self.args.perturb_steer), "duration_range_s": list(self.args.perturb_duration),
                 "recover_tol_m": self.scheduler.recover_tol_m, "recover_hold_s": self.scheduler.recover_hold_s,
                 "recover_timeout_s": self.scheduler.recover_timeout_s,
-                "max_lane_err_m": self.scheduler.max_lane_err_m,
+                "max_lane_err_m": self.scheduler.max_lane_err_m, "min_edge_gap_m": self.scheduler.min_edge_gap_m,
+                "kerb_scale": self.scheduler.kerb_scale, "settle_tol_m": self.scheduler.settle_tol_m,
                 "cut_short": sum(p.cut_short for p in perts),
                 "events": [p.to_dict() for p in perts],
                 "outcomes": {k: sum(p.outcome == k for p in perts) for k in ("recovered", "timeout", "episode_end")},
