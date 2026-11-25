@@ -1,0 +1,489 @@
+{
+ "version": 1,
+ "created": "2026-11-25",
+ "area": "belasco_city",
+ "level": "west_coast_usa",
+ "seed": 1,
+ "params": {
+  "area": "belasco_city",
+  "seed": 1,
+  "train": 6,
+  "val": 2,
+  "test": 2,
+  "min_len": 400.0,
+  "min_len_holdout": 250.0,
+  "min_drivability": 0.9,
+  "min_width": 6.0,
+  "max_len": 1400.0,
+  "min_turns": 2,
+  "min_turns_holdout": 1,
+  "approach": 30.0,
+  "exit": 5.0,
+  "speed_kph": 30.0,
+  "out": "stage1_cov",
+  "coverage": 0.95,
+  "max_routes": 60
+ },
+ "routes": [
+  {
+   "route_id": "train_01",
+   "split": "train",
+   "length_m": 896.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 4
+   },
+   "roads": 13
+  },
+  {
+   "route_id": "train_02",
+   "split": "train",
+   "length_m": 728.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 0,
+    "straight": 3
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_03",
+   "split": "train",
+   "length_m": 896.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 6
+   },
+   "roads": 16
+  },
+  {
+   "route_id": "train_04",
+   "split": "train",
+   "length_m": 888.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 1,
+    "straight": 5
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "train_05",
+   "split": "train",
+   "length_m": 796.0,
+   "maneuvers": {
+    "left": 3,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 13
+  },
+  {
+   "route_id": "train_06",
+   "split": "train",
+   "length_m": 590.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 2,
+    "straight": 2
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "train_07",
+   "split": "train",
+   "length_m": 606.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 2,
+    "straight": 0
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_08",
+   "split": "train",
+   "length_m": 622.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "train_09",
+   "split": "train",
+   "length_m": 466.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_10",
+   "split": "train",
+   "length_m": 834.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 2,
+    "straight": 2
+   },
+   "roads": 13
+  },
+  {
+   "route_id": "train_11",
+   "split": "train",
+   "length_m": 492.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 2,
+    "straight": 1
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_12",
+   "split": "train",
+   "length_m": 772.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 4
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_13",
+   "split": "train",
+   "length_m": 618.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 3,
+    "straight": 2
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "train_14",
+   "split": "train",
+   "length_m": 472.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 3,
+    "straight": 1
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_15",
+   "split": "train",
+   "length_m": 768.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 1,
+    "straight": 4
+   },
+   "roads": 6
+  },
+  {
+   "route_id": "train_16",
+   "split": "train",
+   "length_m": 556.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 0,
+    "straight": 3
+   },
+   "roads": 12
+  },
+  {
+   "route_id": "train_17",
+   "split": "train",
+   "length_m": 698.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 2,
+    "straight": 4
+   },
+   "roads": 13
+  },
+  {
+   "route_id": "train_18",
+   "split": "train",
+   "length_m": 402.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 1
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_19",
+   "split": "train",
+   "length_m": 462.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 2,
+    "straight": 2
+   },
+   "roads": 4
+  },
+  {
+   "route_id": "train_20",
+   "split": "train",
+   "length_m": 914.0,
+   "maneuvers": {
+    "left": 4,
+    "right": 0,
+    "straight": 3
+   },
+   "roads": 14
+  },
+  {
+   "route_id": "train_21",
+   "split": "train",
+   "length_m": 668.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 2,
+    "straight": 1
+   },
+   "roads": 11
+  },
+  {
+   "route_id": "train_22",
+   "split": "train",
+   "length_m": 996.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 6
+   },
+   "roads": 16
+  },
+  {
+   "route_id": "train_23",
+   "split": "train",
+   "length_m": 986.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 5
+   },
+   "roads": 14
+  },
+  {
+   "route_id": "train_24",
+   "split": "train",
+   "length_m": 530.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 3,
+    "straight": 1
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "val_01",
+   "split": "val",
+   "length_m": 394.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 0
+   },
+   "roads": 4
+  },
+  {
+   "route_id": "val_02",
+   "split": "val",
+   "length_m": 352.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 1,
+    "straight": 0
+   },
+   "roads": 4
+  },
+  {
+   "route_id": "val_03",
+   "split": "val",
+   "length_m": 338.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 1,
+    "straight": 0
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "val_04",
+   "split": "val",
+   "length_m": 320.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 0
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "test_01",
+   "split": "test",
+   "length_m": 570.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "test_02",
+   "split": "test",
+   "length_m": 358.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 0
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "test_03",
+   "split": "test",
+   "length_m": 546.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 3
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "test_04",
+   "split": "test",
+   "length_m": 274.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 2,
+    "straight": 0
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "test_05",
+   "split": "test",
+   "length_m": 562.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "test_06",
+   "split": "test",
+   "length_m": 276.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 0
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "test_07",
+   "split": "test",
+   "length_m": 642.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 0,
+    "straight": 4
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "test_08",
+   "split": "test",
+   "length_m": 600.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "test_09",
+   "split": "test",
+   "length_m": 440.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 1
+   },
+   "roads": 4
+  },
+  {
+   "route_id": "test_10",
+   "split": "test",
+   "length_m": 606.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "test_11",
+   "split": "test",
+   "length_m": 258.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 0,
+    "straight": 1
+   },
+   "roads": 2
+  },
+  {
+   "route_id": "test_12",
+   "split": "test",
+   "length_m": 268.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 0,
+    "straight": 1
+   },
+   "roads": 2
+  }
+ ],
+ "coverage": {
+  "train": {
+   "directed_m": 8713.7,
+   "driven_m": 8315.9,
+   "fraction": 0.9543,
+   "routes": 24
+  },
+  "val": {
+   "directed_m": 1004.0,
+   "driven_m": 902.8,
+   "fraction": 0.8992,
+   "routes": 4
+  },
+  "test": {
+   "directed_m": 2348.0,
+   "driven_m": 1965.7,
+   "fraction": 0.8371,
+   "routes": 12
+  }
+ }
+}

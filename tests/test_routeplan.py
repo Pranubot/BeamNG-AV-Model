@@ -57,6 +57,32 @@ def test_command_at_progress():
     assert command_at(starts_in_junction, 0.0) == ("right", 0.0)
 
 
+def grid_graph(n=3, spacing=120.0):
+    # n x n street grid of two-way roads (horizontal and vertical), 8 m wide.
+    from avmap.level import Road
+    from avmap.roadgraph import RoadGraph
+    roads, span = [], spacing * (n - 1)
+    for k in range(n):
+        c = k * spacing
+        xs = np.linspace(0, span, 9)
+        roads.append(Road(f"h{k}", "g", np.column_stack([xs, np.full(9, c), np.zeros(9), np.full(9, 8.0)]), 1.0))
+        roads.append(Road(f"v{k}", "g", np.column_stack([np.full(9, c), xs, np.zeros(9), np.full(9, 8.0)]), 1.0))
+    return RoadGraph(roads)
+
+
+def test_coverage_routes_drive_most_of_a_grid_in_both_directions():
+    from avmap.routeplan import directed_edge_lengths, generate_coverage_routes
+    g = grid_graph()
+    total = sum(directed_edge_lengths(g).values())
+    routes, covered = generate_coverage_routes(g, np.random.default_rng(0), target=0.9, min_len=150.0,
+                                               max_len=900.0, min_turns=0, tries_per_round=60, max_routes=40)
+    assert covered >= 0.9 * total
+    assert all(150.0 <= r.length <= 900.0 for r in routes)
+    edges = set().union(*[set(r.edges) for r in routes])
+    reversed_pairs = sum(1 for a, b in edges if (b, a) in edges)
+    assert reversed_pairs > 0.5 * len(edges)  # most streets are driven both ways
+
+
 def test_directed_traversals_distinguish_road_directions():
     from avmap.routeplan import directed_traversals
     nodes = [10, 11, 12, 40, 39, 38]
@@ -75,3 +101,24 @@ def test_clear_ends_rejects_starts_and_ends_inside_junctions():
     assert not clear_ends([man(18.0)], 400.0, 30.0)                # pilot2 test_02
     assert not clear_ends([man(60.0), man(390.0)], 400.0, 30.0)   # ends mid-turn
     assert clear_ends([], 400.0, 30.0)
+
+
+def test_assign_roads_gives_each_road_to_one_split_including_one_way_and_boundary_roads():
+    from avmap.level import Road
+    from avmap.routeplan import assign_roads
+    left = np.array([[0, 0], [100, 0], [100, 100], [0, 100]], float)
+    right = np.array([[100, 0], [200, 0], [200, 100], [100, 100]], float)
+    def road(pid, x0, x1, one_way=False, drv=1.0, w=8.0):
+        xs = np.linspace(x0, x1, 11)
+        return Road(pid, "g", np.column_stack([xs, np.full(11, 50.0), np.zeros(11), np.full(11, w)]), drv, one_way=one_way)
+    roads = [road("in_left", 10, 90), road("straddle", 55, 165), road("oneway", 120, 190, one_way=True),
+             road("alley", 20, 80, drv=0.2, w=4.0), road("outside", 300, 400)]
+    got = assign_roads(roads, {"train": left, "test": right})
+    names = {k: sorted(r.pid for r in v) for k, v in got.items()}
+    assert names == {"train": ["in_left"], "test": ["oneway", "straddle"]}  # straddle: 6 of 11 nodes right; alley dropped
+    # A road mostly outside the operating area (a ramp leaving it) is dropped even though 30%+ lies in a region.
+    fence = np.array([[0, 0], [200, 0], [200, 100], [0, 100]], float)
+    ramp = road("ramp", 150, 400)  # 2 of 11 nodes inside the fence
+    got = assign_roads(roads + [ramp], {"train": left, "test": right}, within=fence)
+    assert "ramp" not in {r.pid for v in got.values() for r in v}
+    assert {r.pid for r in got["test"]} == {"oneway", "straddle"}

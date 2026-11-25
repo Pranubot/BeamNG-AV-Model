@@ -118,6 +118,31 @@ def roads_in_region(roads: list[Road], polygon: np.ndarray, min_inside: float = 
             and points_in_polygon(r.xy, polygon).mean() > min_inside]
 
 
+def assign_roads(roads: list[Road], regions: dict[str, np.ndarray], min_drivability: float = 0.9,
+                 min_width: float = 6.0, min_inside: float = 0.3, within: np.ndarray | None = None,
+                 min_within: float = 0.8) -> dict[str, list[Road]]:
+    # Each public road (one-way included: the graph drives it only in its legal
+    # direction) goes to the region holding the largest share of its nodes, if
+    # that share is at least min_inside. Unlike the majority rule of
+    # roads_in_region, roads straddling a region boundary are not lost (443 m of
+    # metro streets were), and no road lands in two regions. With `within` (the
+    # area geofence), a road must also lie min_within inside it: otherwise long
+    # roads only partly in a region (freeway ramps, outbound avenues) pull routes
+    # out of the operating area.
+    out: dict[str, list[Road]] = {k: [] for k in regions}
+    names = list(regions)
+    for r in roads:
+        if r.drivability < min_drivability or float(np.mean(r.nodes[:, 3])) < min_width:
+            continue
+        if within is not None and points_in_polygon(r.xy, within).mean() < min_within:
+            continue
+        share = [points_in_polygon(r.xy, regions[k]).mean() for k in names]
+        best = int(np.argmax(share))
+        if share[best] >= min_inside:
+            out[names[best]].append(r)
+    return out
+
+
 def decision_nodes(graph: RoadGraph, nodes: list[int]) -> list[int]:
     # Route positions where the graph branches: >= 3 distinct neighbours.
     und = graph.graph.to_undirected(as_view=True)
@@ -135,6 +160,20 @@ def directed_traversals(nodes: list[int], owners: list[str]) -> set[str]:
     return out
 
 
+def directed_edge_lengths(graph: RoadGraph) -> dict[tuple[int, int], float]:
+    # Every drivable directed road edge (junction connectors excluded) and its length.
+    return {(a, b): float(d["weight"]) for a, b, d in graph.graph.edges(data=True) if d.get("road") != "junction"}
+
+
+def route_edges(graph: RoadGraph, nodes: list[int]) -> dict[tuple[int, int], float]:
+    lengths = {}
+    for a, b in zip(nodes[:-1], nodes[1:]):
+        d = graph.graph.get_edge_data(a, b) or {}
+        if d.get("road") not in (None, "junction"):
+            lengths[(a, b)] = float(d["weight"])
+    return lengths
+
+
 @dataclass
 class Candidate:
     nodes: list[int]
@@ -144,6 +183,7 @@ class Candidate:
     roads: set[str]
     length: float
     traversals: set[str] = field(default_factory=set)
+    edges: dict[tuple[int, int], float] = field(default_factory=dict)  # directed road edges driven -> metres
 
 
 def build_candidate(graph: RoadGraph, nodes: list[int], spacing: float, approach_m: float,
@@ -160,7 +200,7 @@ def build_candidate(graph: RoadGraph, nodes: list[int], spacing: float, approach
     mans = maneuvers_along(pts, dec_idx, approach_m, exit_m)
     roads = {r for r in route.road_ids if r != "junction"}
     return Candidate(nodes, pts, dec_idx, mans, roads, float(len(pts) * spacing),
-                     directed_traversals(nodes, route.road_ids))
+                     directed_traversals(nodes, route.road_ids), route_edges(graph, nodes))
 
 
 START_MARGIN_M = 10.0  # beyond the command approach before the first junction
@@ -174,6 +214,54 @@ def clear_ends(maneuvers: list[Maneuver], length: float, approach_m: float) -> b
         return True
     return (maneuvers[0].junction_m >= approach_m + START_MARGIN_M
             and maneuvers[-1].junction_m <= length - END_CLEAR_M)
+
+
+def acceptable(c: Candidate, min_len: float, max_len: float, min_turns: int, approach_m: float) -> bool:
+    cmds = [m.command for m in c.maneuvers]
+    turns = cmds.count("left") + cmds.count("right")
+    both = "left" in cmds and "right" in cmds
+    return (min_len <= c.length <= max_len and turns >= min_turns and (both or min_turns < 2)
+            and clear_ends(c.maneuvers, c.length, approach_m))
+
+
+def generate_coverage_routes(graph: RoadGraph, rng: np.random.Generator, target: float, min_len: float,
+                             max_len: float, min_turns: int, spacing: float = 2.0, approach_m: float = 30.0,
+                             exit_m: float = 5.0, tries_per_round: int = 300, max_routes: int = 60,
+                             min_gain_m: float = 15.0) -> tuple[list[Candidate], float]:
+    # Add routes until `target` of the directed road length is driven. Each round
+    # samples shortest paths from random nodes to the ends of still-uncovered
+    # edges (so both directions of every street get aimed at) and keeps the
+    # acceptable candidate adding the most new metres. Stops at the target, at
+    # max_routes, or when no candidate adds min_gain_m.
+    all_edges = directed_edge_lengths(graph)
+    total = sum(all_edges.values())
+    nodes = np.array(list(graph.graph.nodes))
+    covered: set[tuple[int, int]] = set()
+    chosen: list[Candidate] = []
+    gained = 0.0
+    while gained < target * total and len(chosen) < max_routes:
+        open_edges = [e for e in all_edges if e not in covered]
+        best, best_gain = None, min_gain_m
+        for _ in range(tries_per_round):
+            a = int(rng.choice(nodes))
+            u, v = open_edges[int(rng.integers(len(open_edges)))]
+            b = int(v) if rng.random() < 0.5 else int(u)  # end beyond or before the open edge
+            if a == b:
+                continue
+            try:
+                path = nx.shortest_path(graph.graph, a, b, weight="weight")
+            except nx.NetworkXNoPath:
+                continue
+            c = build_candidate(graph, path, spacing, approach_m, exit_m)
+            gain = sum(m for e, m in c.edges.items() if e not in covered)
+            if gain > best_gain and acceptable(c, min_len, max_len, min_turns, approach_m):
+                best, best_gain = c, gain
+        if best is None:
+            break
+        chosen.append(best)
+        covered |= set(best.edges)
+        gained += best_gain
+    return chosen, gained
 
 
 def generate_routes(graph: RoadGraph, rng: np.random.Generator, n_routes: int, min_len: float, max_len: float,

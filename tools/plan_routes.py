@@ -31,7 +31,8 @@ from avmap import config as cfg
 from avmap.area import Area
 from avmap.level import LevelArchive
 from avmap.roadgraph import RoadGraph
-from avmap.routeplan import generate_routes, roads_in_region
+from avmap.routeplan import (assign_roads, directed_edge_lengths, generate_coverage_routes, generate_routes,
+                             roads_in_region)
 
 MANIFEST_VERSION = 1
 SPLIT_COLORS = {"train": "#1f6f8b", "val": "#c77d1a", "test": "#8e3b8a"}
@@ -55,8 +56,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--approach", type=float, default=30.0, help="command active this far before a junction (m)")
     p.add_argument("--exit", type=float, default=5.0, help="...and this far after it (m)")
     p.add_argument("--speed-kph", type=float, default=30.0)
-    p.add_argument("--out", default="stage1")
-    return p.parse_args()
+    p.add_argument("--out", default=None, help="routes/<out> (default: stage1, or stage1_cov with --coverage)")
+    p.add_argument("--coverage", type=float, default=None,
+                   help="instead of --train/--val/--test counts, add routes per split until this fraction of the "
+                        "directed street length is driven (e.g. 0.95); holdout routes then need no turn")
+    p.add_argument("--max-routes", type=int, default=60, help="per split, --coverage mode")
+    args = p.parse_args()
+    args.out = args.out or ("stage1_cov" if args.coverage else "stage1")
+    return args
 
 
 def main() -> None:
@@ -75,16 +82,32 @@ def main() -> None:
     for t in lvl.minimap():
         ax.imshow(t.image, extent=t.extent, origin="upper", alpha=0.4, zorder=0)
 
+    # Coverage mode: every public road (one-way in its legal direction) goes to the
+    # split holding most of it. Count mode keeps the original majority rule so the
+    # validated stage1 set regenerates identically.
+    assigned = (assign_roads(lvl.roads, area.splits, args.min_drivability, args.min_width, within=area.geofence)
+                if args.coverage else None)
     for split in ("train", "val", "test"):
         n = getattr(args, split)
         poly = area.splits[split]
-        graph = RoadGraph(roads_in_region(lvl.roads, poly, min_drivability=args.min_drivability,
-                                          min_width=args.min_width),
-                          min_drivability=args.min_drivability)
+        roads = assigned[split] if assigned else roads_in_region(lvl.roads, poly, min_drivability=args.min_drivability,
+                                                                 min_width=args.min_width)
+        graph = RoadGraph(roads, min_drivability=args.min_drivability)
         min_len = args.min_len if split == "train" else args.min_len_holdout
         min_turns = args.min_turns if split == "train" else args.min_turns_holdout
-        routes = generate_routes(graph, rng, n, min_len, args.max_len, min_turns,
-                                 approach_m=args.approach, exit_m=args.exit)
+        if args.coverage:
+            min_turns = min(min_turns, 1) if split == "train" else 0  # covering every street needs short legs
+            routes, got = generate_coverage_routes(graph, rng, args.coverage, min_len, args.max_len, min_turns,
+                                                   approach_m=args.approach, exit_m=args.exit,
+                                                   max_routes=args.max_routes)
+            total = sum(directed_edge_lengths(graph).values())
+            manifest.setdefault("coverage", {})[split] = {"directed_m": round(total, 1), "driven_m": round(got, 1),
+                                                          "fraction": round(got / total, 4), "routes": len(routes)}
+            print(f"{split}: {len(routes)} routes cover {got / total:.1%} of {total / 1000:.2f} km (both directions)")
+            n = len(routes)
+        else:
+            routes = generate_routes(graph, rng, n, min_len, args.max_len, min_turns,
+                                     approach_m=args.approach, exit_m=args.exit)
         ring = np.vstack([poly, poly[:1]])
         ax.plot(ring[:, 0], ring[:, 1], "--", color=SPLIT_COLORS[split], lw=1.4, zorder=1)
         for r in graph.roads.values():
@@ -128,8 +151,8 @@ def main() -> None:
     ax.grid(alpha=0.25)
     ax.set_title(f"stage-1 routes (seed {args.seed}); markers at junctions: < left, > right, ^ straight")
     cfg.OUTPUT_DIR.mkdir(exist_ok=True)
-    fig.savefig(cfg.OUTPUT_DIR / "stage1_routes.png", bbox_inches="tight")
-    print(f"-> {out_dir}, {cfg.OUTPUT_DIR / 'stage1_routes.png'}")
+    fig.savefig(cfg.OUTPUT_DIR / f"{args.out}_routes.png", bbox_inches="tight")
+    print(f"-> {out_dir}, {cfg.OUTPUT_DIR / f"{args.out}_routes.png"}")
 
 
 if __name__ == "__main__":
