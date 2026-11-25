@@ -35,7 +35,7 @@ def drive(tmp_path, perturb: bool):
     # lane while it is applied and decays back afterwards.
     hcfg = load_config(str(cfg.REPO_ROOT / "configs" / "training_rig.yaml"))
     args = make_args(perturb=perturb, perturb_seed=0, perturb_every_m=60.0, perturb_steer=(0.1, 0.2),
-                     perturb_duration=(0.4, 0.8), route_set="stage1")
+                     perturb_duration=(0.4, 0.8), perturb_max_lane_err=1.0, abort_damage=1000.0, route_set="stage1")
     ep = Episode(None, hcfg, args, "train_01", "synthetic", tmp_path)
     r = ep.route
     w, h = hcfg.rig.cameras[0].resolution

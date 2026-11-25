@@ -153,5 +153,10 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       Phases clean -> perturbation (keep 1) -> handover (keep 2) -> recovery (valid unless the AI
       fails to recover within 8 s) -> clean; the hook reports the applied override and the AI's
       own request per frame. Untested in the simulator
-- [ ] Pilot 4: perturbations + coverage routes in the simulator
+- [x] Pilot 4 (`data/stage1/pilot4`): an override (then 0.05-0.25 for up to 1.0 s) put the car into a
+      kerbside lamp post about a minute in; the run was stopped before the episode wrote telemetry.
+      Now: 0.03-0.10 for 0.3-0.6 s, overrides end early once the car is 1.0 m off its lane target,
+      episodes end on a collision (damage jump), and telemetry is appended per frame
+      (telemetry.jsonl) so a hard stop keeps it
+- [ ] Pilot 5: milder perturbations on the same routes
 - [ ] Clean baseline collection with per-episode variation (plan section 12)

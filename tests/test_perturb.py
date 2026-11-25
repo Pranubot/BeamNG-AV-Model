@@ -80,3 +80,29 @@ def test_relabel_failed_recoveries_only_touches_failed_recovery_frames():
     assert out[1]["exclusion_reasons"] == ["recovery_failed"] and out[1]["keep"] == 3 and not out[1]["label_valid"]
     assert out[0] == rows[0] and out[2] == rows[2] and out[3] == rows[3]
     assert rows[1]["label_valid"] is True  # inputs untouched
+
+
+def test_scheduler_cuts_an_override_short_when_the_car_drifts_too_far():
+    # Planned for 1.0 s (10 frames); the car drifts 0.4 m per overridden frame, so it
+    # passes the 1.0 m limit on the third overridden frame and the override must end there.
+    sched = PerturbationScheduler(np.random.default_rng(3), every_m=30.0, steer_range=(0.1, 0.1),
+                                  duration_range=(1.0, 1.0), max_lane_err_m=1.0)
+    res, drift, active = [], 0.0, False
+    for f in range(120):
+        r = sched.update(f, f * 0.1, 60 + f * 0.8, 8.0, drift, clear=True)
+        res.append(r)
+        if r.send is not None:
+            active = r.send != "clear"
+        drift = drift + 0.4 if active else max(drift - 0.5, 0.0)
+    p = sched.perturbations[0]
+    assert p.cut_short and p.duration_frames == 10
+    overridden = sum(1 for r in res if r.phase == "perturbation" and r.pid == 0)
+    assert overridden == 3                     # cut at the frame it reached 1.2 m, not after 10
+    clear_at = next(f for f, r in enumerate(res) if r.send == "clear")
+    assert res[clear_at].phase == "perturbation" and res[clear_at + 1].phase == "handover"
+    assert p.max_abs_lane_err_m >= 1.0
+
+
+def test_default_perturbations_are_mild():
+    sched = PerturbationScheduler(np.random.default_rng(0))
+    assert sched.steer_range == (0.03, 0.10) and sched.duration_range == (0.3, 0.6) and sched.max_lane_err_m == 1.0

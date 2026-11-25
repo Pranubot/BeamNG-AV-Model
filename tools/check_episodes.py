@@ -126,6 +126,23 @@ def check_episode(ep_dir: Path, n_decode: int) -> tuple[list[str], dict]:
     return errors, stats
 
 
+def interrupted_summary(ep: Path) -> str:
+    # What an episode stopped without meta.json left: the per-frame telemetry.jsonl.
+    path = ep / "telemetry.jsonl"
+    if not path.exists():
+        return f"{ep.name}: interrupted, no telemetry.jsonl (recorded before incremental telemetry)"
+    tel = pd.read_json(path, lines=True)
+    if tel.empty:
+        return f"{ep.name}: interrupted before the first frame"
+    msg = (f"{ep.name}: interrupted after {len(tel)} frames, {tel['progress_m'].max():.0f} m, "
+           f"damage {tel['damage'].max():.0f}")
+    if "phase" in tel and (tel["phase"] == "perturbation").any():
+        err = (tel["lateral_m"] - tel["lane_target_m"]).abs()
+        per = tel.assign(err=err).groupby("perturbation_id")["err"].max().round(2).tolist()
+        msg += f"; max lane error per perturbation {per}"
+    return msg
+
+
 def check_perturbations(tel: pd.DataFrame, meta: dict) -> tuple[list[str], dict]:
     # Phases and outcomes, and whether the simulator applied the overrides the
     # labels claim (perturb_steering_applied comes from the vehicle-Lua hook).
@@ -161,6 +178,7 @@ def main() -> int:
     for ep in sorted((run / "episodes").iterdir()):
         if not (ep / "meta.json").exists():
             errors.append(f"{ep.name}: no meta.json (interrupted?)")
+            log.info(interrupted_summary(ep))
             continue
         e, s = check_episode(ep, args.decode_samples)
         errors += e

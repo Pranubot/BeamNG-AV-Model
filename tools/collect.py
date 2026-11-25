@@ -75,11 +75,15 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--perturb", action="store_true",
                    help="add disengage-perturb-recover events (steering override while the AI stays engaged)")
     p.add_argument("--perturb-every-m", type=float, default=80.0, help="mean spacing between perturbations")
-    p.add_argument("--perturb-steer", type=float, nargs=2, default=(0.05, 0.25), metavar=("MIN", "MAX"),
+    p.add_argument("--perturb-steer", type=float, nargs=2, default=(0.03, 0.10), metavar=("MIN", "MAX"),
                    help="override magnitude range (normalized steering, random sign)")
-    p.add_argument("--perturb-duration", type=float, nargs=2, default=(0.3, 1.0), metavar=("MIN", "MAX"),
+    p.add_argument("--perturb-duration", type=float, nargs=2, default=(0.3, 0.6), metavar=("MIN", "MAX"),
                    help="override duration range (s)")
     p.add_argument("--perturb-seed", type=int, default=0, help="combined with the episode id for each schedule")
+    p.add_argument("--perturb-max-lane-err", type=float, default=1.0,
+                   help="end an override early once the car is this far (m) from its lane target")
+    p.add_argument("--abort-damage", type=float, default=1000.0,
+                   help="end the episode when damage rises by this much in one frame (a collision)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args()
 
@@ -124,7 +128,8 @@ class Episode:
             seed = [int(args.perturb_seed), int(zlib.crc32(episode_id.encode()))]  # reproducible per episode
             self.scheduler = PerturbationScheduler(
                 np.random.default_rng(seed), every_m=args.perturb_every_m, steer_range=tuple(args.perturb_steer),
-                duration_range=tuple(args.perturb_duration), hz=hcfg.capture.hz)
+                duration_range=tuple(args.perturb_duration), hz=hcfg.capture.hz,
+                max_lane_err_m=args.perturb_max_lane_err)
             self.perturb_seed = seed
 
     def setup(self) -> None:
@@ -169,6 +174,10 @@ class Episode:
         schedule = CommandSchedule(self.maneuvers)
         stalled_since = off_since = None
         termination, frame, t_wall0 = "unknown", 0, time.monotonic()
+        last_damage = 0.0
+        # Rows are also appended here as they are made, so a hard stop (closed window,
+        # killed process, crashed simulator) still leaves the telemetry on disk.
+        jsonl = (self.out / "telemetry.jsonl").open("w", encoding="utf-8")
         try:
             while True:
                 self.bng.control.step(self.spf, wait=True)
@@ -196,6 +205,8 @@ class Episode:
                 self.rows.append(self.row(frame, sim_time, time.monotonic() - t_wall0, st, el, damage, speed,
                                           tracker, lateral, lane_target, heading, yaw, command, to_junction,
                                           reasons, missing, cmd_progress, decision))
+                jsonl.write(json.dumps(self.rows[-1], default=str) + "\n")
+                jsonl.flush()
                 if decision.send is not None:  # applied before the next physics step
                     self.ego.queue_lua_command(lua_clear() if decision.send == "clear" else lua_set(decision.send))
                 key = f"{self.episode_id}/{frame:06d}"
@@ -217,6 +228,10 @@ class Episode:
                 if tracker.travelled >= r.length - ARRIVAL_M:
                     termination = "arrived"
                     break
+                if damage - last_damage >= a.abort_damage:
+                    termination = "collision"  # waiting for the stall rule would mean 20 s against the obstacle
+                    break
+                last_damage = damage
                 if a.max_frames and frame >= a.max_frames:
                     termination = "max_frames"
                     break
@@ -237,6 +252,7 @@ class Episode:
         except KeyboardInterrupt:
             termination = "user_interrupt"
         finally:
+            jsonl.close()
             self.shards = sink.close()
             self.wall = time.monotonic() - t_wall0
             if self.scheduler is not None:
@@ -320,6 +336,8 @@ class Episode:
                 "steer_range": list(self.args.perturb_steer), "duration_range_s": list(self.args.perturb_duration),
                 "recover_tol_m": self.scheduler.recover_tol_m, "recover_hold_s": self.scheduler.recover_hold_s,
                 "recover_timeout_s": self.scheduler.recover_timeout_s,
+                "max_lane_err_m": self.scheduler.max_lane_err_m,
+                "cut_short": sum(p.cut_short for p in perts),
                 "events": [p.to_dict() for p in perts],
                 "outcomes": {k: sum(p.outcome == k for p in perts) for k in ("recovered", "timeout", "episode_end")},
             },

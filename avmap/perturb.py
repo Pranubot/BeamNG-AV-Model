@@ -78,6 +78,7 @@ class Perturbation:
     end_frame: int | None = None  # last overridden frame
     recovered_frame: int | None = None
     outcome: str | None = None  # recovered | timeout | episode_end
+    cut_short: bool = False  # ended early: the car reached max_lane_err_m
     max_abs_lane_err_m: float = 0.0
 
     def to_dict(self) -> dict:
@@ -100,9 +101,12 @@ class PerturbationScheduler:
     clean, and the override starts with the next frame.
     """
 
-    def __init__(self, rng: np.random.Generator, every_m: float = 80.0, steer_range=(0.05, 0.25),
-                 duration_range=(0.3, 1.0), hz: float = 10.0, min_speed: float = 4.0, recover_tol_m: float = 0.5,
-                 recover_hold_s: float = 1.0, recover_timeout_s: float = 8.0):
+    def __init__(self, rng: np.random.Generator, every_m: float = 80.0, steer_range=(0.03, 0.10),
+                 duration_range=(0.3, 0.6), hz: float = 10.0, min_speed: float = 4.0, recover_tol_m: float = 0.5,
+                 recover_hold_s: float = 1.0, recover_timeout_s: float = 8.0, max_lane_err_m: float = 1.0):
+        # Defaults after pilot 4: 0.05-0.25 for up to 1.0 s replaced the AI's steering long enough to
+        # put the car into a kerbside lamp post (~2 m of margin when driving 2.75 m right of centre).
+        # max_lane_err_m ends an override early once the car is that far from its lane target.
         self.rng = rng
         self.every_m = every_m
         self.steer_range = steer_range
@@ -112,6 +116,7 @@ class PerturbationScheduler:
         self.recover_tol_m = recover_tol_m
         self.recover_hold_s = recover_hold_s
         self.recover_timeout_s = recover_timeout_s
+        self.max_lane_err_m = max_lane_err_m
         self.state = "idle"
         self.perturbations: list[Perturbation] = []
         self.next_trigger_m: float | None = None
@@ -129,8 +134,9 @@ class PerturbationScheduler:
         if self.state == "perturbing":
             cur.max_abs_lane_err_m = max(cur.max_abs_lane_err_m, abs(lane_err))
             self.frames_left -= 1
-            if self.frames_left == 0:
-                cur.end_frame = frame
+            too_far = abs(lane_err) >= self.max_lane_err_m
+            if self.frames_left == 0 or too_far:
+                cur.end_frame, cur.cut_short = frame, self.frames_left > 0
                 self.state = "handover"
                 return Decision("perturbation", cur.pid, "clear")
             return Decision("perturbation", cur.pid, None)
