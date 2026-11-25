@@ -87,7 +87,7 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 - [x] **ORB-SLAM3 RGB-D on the full lap: ATE RMSE 2.0 m over 2344 m (0.086%), scale 0.994,
       drift 0.69%/100 m, elevation 85.9 m vs 84.8 m GT (max error 0.87 m), 100% tracked, loop
       closed.** Error steps up slightly at each corner (rotation)
-- [ ] ORB-SLAM3 stereo on the same lap: shape and loop closure right, but uniformly scaled 0.73
+- [x] ORB-SLAM3 stereo on the same lap (resolved by synchronized capture, see below): shape and loop closure right, but uniformly scaled 0.73
       (ATE 86 m; first map only 98 points vs 2537 for RGB-D). **Cause: the stereo cameras are
       not captured at the same instant.** SIFT matches vs rendered depth show the forward-motion
       signature (disparity error +2..+7 px on the left third of the image, -4..-9 px on the
