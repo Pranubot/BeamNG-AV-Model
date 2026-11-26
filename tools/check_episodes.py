@@ -117,7 +117,9 @@ def check_episode(ep_dir: Path, n_decode: int) -> tuple[list[str], dict]:
         if len(wrong):
             errors.append(f"{eid}: {len(wrong)} frames with a command other than the plan's "
                           f"(first at frame {int(wrong['frame'].iloc[0])})")
+        # A junction before the spawn point (collect --start-m) was never due.
         missed = [m for m in mans if m.start_m <= tel["command_progress_m"].max()
+                  and m.end_m >= tel["command_progress_m"].min()
                   and not ((tel["command_progress_m"].between(m.start_m, m.end_m)) & (tel["command"] == m.command)).any()]
         if missed:
             errors.append(f"{eid}: planned junctions never commanded: {[(round(m.junction_m), m.command) for m in missed]}")

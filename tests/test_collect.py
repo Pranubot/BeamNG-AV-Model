@@ -130,6 +130,20 @@ def test_synthetic_episode_passes_the_checker(synthetic_episode):
     assert len(meta["shards"]) >= 2  # rolled over with the small max_bytes
 
 
+def test_start_m_moves_the_spawn_along_the_route():
+    hcfg = load_config(str(cfg.REPO_ROOT / "configs" / "training_rig.yaml"))
+    ep = Episode(None, hcfg, make_args(start_m=50.0, route_set="stage1_cov"), "train_09", "x", None)
+    assert ep.start_index == 25 and ep.start_m == 50.0
+    ep0 = Episode(None, hcfg, make_args(route_set="stage1_cov"), "train_09", "x", None)
+    assert ep0.start_index == 0 and ep0.start_m == 0.0  # default: the route's first point
+
+
+def test_start_m_must_leave_room_to_drive():
+    hcfg = load_config(str(cfg.REPO_ROOT / "configs" / "training_rig.yaml"))
+    with pytest.raises(SystemExit):
+        Episode(None, hcfg, make_args(start_m=10_000.0, route_set="stage1_cov"), "train_09", "x", None)
+
+
 def test_checker_flags_a_missing_sample(synthetic_episode):
     import tarfile
     ep_dir, meta, _ = synthetic_episode

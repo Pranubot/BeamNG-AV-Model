@@ -63,10 +63,11 @@ def lua_clear() -> str:
     return "rawget(_G, 'avmapPerturb').steer = nil"
 
 
-def stretch_is_clear(maneuvers: list[Maneuver], progress_m: float) -> bool:
-    # Away from the route start and from every junction (plan: initially away
-    # from junctions, barriers and high-speed corners).
-    if progress_m < ROUTE_START_M:
+def stretch_is_clear(maneuvers: list[Maneuver], progress_m: float, start_m: float = 0.0) -> bool:
+    # Away from the episode start and from every junction (plan: initially away
+    # from junctions, barriers and high-speed corners). start_m: where along the
+    # route the episode spawned (collect --start-m).
+    if progress_m - start_m < ROUTE_START_M:
         return False
     return all(not (m.junction_m - JUNCTION_BEFORE_M <= progress_m <= m.junction_m + JUNCTION_AFTER_M)
                for m in maneuvers)

@@ -18,6 +18,15 @@ def test_stretch_is_clear_keeps_away_from_junctions_and_route_start():
     assert stretch_is_clear(mans, 300.0)
 
 
+def test_stretch_is_clear_counts_the_start_margin_from_where_the_episode_began():
+    # --start-m: an episode that spawns 50 m along the route keeps the same 40 m
+    # clean lead-in before its first perturbation.
+    mans = [man(400.0)]
+    assert stretch_is_clear(mans, 60.0)                    # route start at 0: 60 m driven
+    assert not stretch_is_clear(mans, 60.0, start_m=50.0)  # only 10 m driven
+    assert stretch_is_clear(mans, 95.0, start_m=50.0)
+
+
 def run(sched, frames, lane_err_fn, speed=8.0, start=60.0, dt=0.1):
     out = []
     for f in range(frames):

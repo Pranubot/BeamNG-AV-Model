@@ -53,6 +53,7 @@ log = logging.getLogger("collect")
 ROUTE_DIR = "stage1"
 ARRIVAL_M = 15.0  # episode is complete within this distance of the route end
 SCHEMA_VERSION = 1
+MIN_DRIVE_M = 100.0  # --start-m must leave at least this much route to drive
 
 
 def parse_args() -> argparse.Namespace:
@@ -65,6 +66,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--aggression", type=float, default=0.3)
     p.add_argument("--lane-fraction", type=float, default=0.25)
     p.add_argument("--settle", type=float, default=3.0, help="sim seconds to settle before the AI starts")
+    p.add_argument("--start-m", type=float, default=0.0,
+                   help="spawn this far along the route (train_09: its first point is in a dip the planned "
+                        "line sits 1.5 m above, and the AI never pulls away from there)")
     p.add_argument("--max-frames", type=int, default=None, help="cap per episode (pilot runs)")
     p.add_argument("--stall-seconds", type=float, default=20.0, help="abort if stopped this long")
     p.add_argument("--off-route", type=float, default=12.0, help="abort if this far from the route...")
@@ -120,6 +124,11 @@ class Episode:
         self.route_id, self.episode_id, self.out = route_id, episode_id, out
         self.maneuvers = [Maneuver(**m) for m in self.route.raw["maneuvers"]]
         self.speed_kph = args.speed_kph or self.route.raw.get("speed_kph", 30.0)
+        self.start_m = float(getattr(args, "start_m", 0.0) or 0.0)
+        self.start_index = int(round(self.start_m / self.route.spacing))
+        if not 0 <= self.start_m <= self.route.length - MIN_DRIVE_M:
+            raise SystemExit(f"--start-m {self.start_m} must be in [0, {self.route.length - MIN_DRIVE_M:.0f}] "
+                             f"for {route_id} ({self.route.length:.0f} m)")
         self.cam_cfg = hcfg.rig.cameras[0]
         self.spf = hcfg.steps_per_frame
         self.dt = 1.0 / hcfg.capture.hz
@@ -140,8 +149,8 @@ class Episode:
         self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license="PRANU")
         for name, sensor in (("timer", Timer()), ("electrics", Electrics()), ("damage", Damage())):
             self.ego.sensors.attach(name, sensor)
-        self.lane_offset = self.args.lane_fraction * r.points[0, 3]
-        self.spawn = r.spawn_pose(0, self.lane_offset)
+        self.lane_offset = self.args.lane_fraction * r.points[self.start_index, 3]
+        self.spawn = r.spawn_pose(self.start_index, self.lane_offset)
         scenario.add_vehicle(self.ego, pos=self.spawn[0], rot_quat=self.spawn[1])
         scenario.make(self.bng)
         self.bng.settings.set_deterministic(hc.capture.steps_per_second)
@@ -158,7 +167,8 @@ class Episode:
         )
         self.bng.control.step(int(round(self.args.settle * hc.capture.steps_per_second)), wait=True)
         self.step = int(round(self.args.settle * hc.capture.steps_per_second))
-        self.ai = start_path_driver(self.bng, self.ego, r, 0, r.length, hc.capture.steps_per_second,
+        self.ai = start_path_driver(self.bng, self.ego, r, self.start_index, r.length - self.start_m,
+                                    hc.capture.steps_per_second,
                                     self.speed_kph, self.args.aggression, self.args.lane_fraction)
         # start_path_driver steps the sim (map wait + engagement); count those steps from the timer
         self.ego.sensors.poll("timer")
@@ -171,7 +181,8 @@ class Episode:
         w, h = c.resolution
         far = float(c.near_far_planes[1])
         sink = ShardSink(self.out / "shards", self.episode_id, workers=a.writers)
-        tracker = RouteTracker(r, 0)
+        tracker = RouteTracker(r, self.start_index)
+        tracker.travelled = self.start_index * r.spacing  # progress stays route-relative (maneuvers, arrival)
         excl = ExclusionState()
         schedule = CommandSchedule(self.maneuvers)
         stalled_since = off_since = None
@@ -200,7 +211,8 @@ class Episode:
                 if self.scheduler is not None:
                     edge_gap = r.points[tracker.index, 3] / 2 - lateral  # car centre to the kerb-side road edge
                     decision = self.scheduler.update(frame, sim_time, cmd_progress, speed, lateral - lane_target,
-                                                     stretch_is_clear(self.maneuvers, cmd_progress), edge_gap)
+                                                     stretch_is_clear(self.maneuvers, cmd_progress, self.start_m),
+                                                     edge_gap)
                 reasons = excl.update(speed, lateral, r.points[tracker.index, 3] / 2, lane_target, damage,
                                       bool(missing), sim_time, perturbed=decision.phase != "clean")
                 reasons += {"perturbation": ["perturbation"], "handover": ["settling"]}.get(decision.phase, [])
@@ -316,7 +328,8 @@ class Episode:
             "shards": [{"file": p.name, "bytes": p.stat().st_size} for p in self.shards],
             # getattr: setup() may have failed before these existed; the episode is still recorded
             "spawn": {"pos": getattr(self, "spawn", (None, None))[0], "rot_quat": getattr(self, "spawn", (None, None))[1],
-                      "lane_offset_m": round(getattr(self, "lane_offset", float("nan")), 3)},
+                      "lane_offset_m": round(getattr(self, "lane_offset", float("nan")), 3),
+                      "start_m": self.start_m},
             "ai": {**getattr(self, "ai", {}), "speed_limit_kph": self.speed_kph, "aggression": self.args.aggression},
             "camera": {"name": c.name, "resolution": list(c.resolution), "fov_y_deg": c.fov_y_deg,
                        "near_far_planes": list(c.near_far_planes), "mount_configured": list(c.pos),
