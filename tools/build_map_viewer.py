@@ -40,6 +40,19 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+MAX_PART_POINTS = 1_000_000  # 9 bytes/point -> 12 MB of base64, under the 16 MB artifact file cap
+
+
+def encode_parts(q: np.ndarray, c: np.ndarray, max_points: int) -> list[tuple[str, int]]:
+    # Base64 parts of at most max_points: uint16 xyz for the part, then its uint8 rgb.
+    out = []
+    for s in range(0, len(q), max_points):
+        qp, cp = q[s:s + max_points], c[s:s + max_points]
+        out.append((base64.b64encode(qp.astype("<u2").tobytes() + cp.astype(np.uint8).tobytes()).decode("ascii"),
+                    int(len(qp))))
+    return out
+
+
 def parse_layer(spec: str) -> tuple[str, str, list[Path], str]:
     lid, label, rest = spec.split("=", 2)
     pattern, mode = rest.rsplit(":", 1)
@@ -90,12 +103,17 @@ def main() -> int:
     lo, hi = allp.min(0), allp.max(0)
     scale = (hi - lo) / 65535.0
     manifest = {"box_min": lo.round(4).tolist(), "box_scale": scale.tolist(), "clouds": {}, "layers": layers}
+    for old in out.glob("*.b64.txt"):
+        old.unlink()  # earlier builds' parts; a layer may now have fewer
     for name, (p, c) in clouds.items():
         q = np.clip(np.round((p - lo) / scale), 0, 65535).astype("<u2")
-        blob = base64.b64encode(q.tobytes() + c.astype(np.uint8).tobytes()).decode("ascii")
-        (out / f"{name}.b64.txt").write_text(blob)
-        manifest["clouds"][name] = {"file": f"{name}.b64.txt", "points": int(len(p))}
-        log.info("%s: %d points, %.1f MB", name, len(p), len(blob) / 1e6)
+        parts = []
+        for k, (blob, n) in enumerate(encode_parts(q, c.astype(np.uint8), MAX_PART_POINTS)):
+            fname = f"{name}-{k}.b64.txt"
+            (out / fname).write_text(blob)
+            parts.append({"file": fname, "points": n})
+        manifest["clouds"][name] = {"parts": parts, "points": int(len(p))}
+        log.info("%s: %d points in %d part(s)", name, len(p), len(parts))
     (out / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     log.info("-> %s", out)
     return 0
