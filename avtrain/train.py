@@ -1,4 +1,9 @@
-"""Training loop: weighted sampling, per-epoch validation, checkpoints and metrics."""
+"""Training loop: weighted sampling, per-epoch validation, checkpoints and metrics.
+
+Two targets (avtrain.model): "control" (steering/accel per frame) and "path"
+(the expert's next 20 m and its speed 1 s ahead). Each epoch's validation gives
+a val_score (lower is better) that picks best.pt.
+"""
 
 from __future__ import annotations
 
@@ -12,9 +17,9 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
-from .cache import load_cache
+from .cache import FrameCache, load_cache
 from .data import COMMANDS, DrivingFrames, sampling_weights, select_frames
-from .model import DrivingNet, driving_loss
+from .model import DrivingNet, driving_loss, path_loss
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,9 @@ class TrainConfig:
     device: str = "cuda"
     seed: int = 0
     command_windows: dict | None = None  # filled from the cache's spec.json at training time
+    target: str = "control"  # "control" or "path"
+    use_speed: bool = True   # speed input to the model (path models train without it)
+    speed_weight: float = 0.1  # path target: weight of the target-speed L1 (m/s) against the path L1 (m)
 
 
 def _loader(ds, cfg: TrainConfig, sampler=None) -> DataLoader:
@@ -48,16 +56,36 @@ def _to(batch: dict, device: str) -> dict:
     return {k: v.to(device, non_blocking=True) for k, v in batch.items()}
 
 
+def _rows(cache: FrameCache, split: str, cfg: TrainConfig) -> np.ndarray:
+    rows = select_frames(cache.index, split, cfg.include_start)
+    if cfg.target == "path":
+        ok = np.isfinite(cache.paths[rows]).all(axis=(1, 2)) & np.isfinite(cache.target_speed[rows])
+        rows = rows[ok]
+    return rows
+
+
+def _loss(net: DrivingNet, b: dict, cfg: TrainConfig) -> tuple[torch.Tensor, dict]:
+    out = net(b["image"], b["command"], b["speed"])
+    if cfg.target == "path":
+        return path_loss(out, b, cfg.depth_weight, cfg.speed_weight)
+    return driving_loss(out, b, cfg.depth_weight, cfg.steer_weight, cfg.accel_weight)
+
+
 @torch.no_grad()
 def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
-    # Mean absolute errors over all frames, and steering MAE per command.
+    # Mean absolute errors over all frames and per command; val_score picks best.pt.
     net.eval()
-    err, n, depth_sum, depth_n = np.zeros(2), 0, 0.0, 0
-    per_cmd = np.zeros((len(COMMANDS), 2))  # sum of |steer err|, count
+    n_err = 3 if cfg.target == "path" else 2  # path: mean point L1, final point L1, speed | control: steer, accel
+    err, n, depth_sum, depth_n = np.zeros(n_err), 0, 0.0, 0
+    per_cmd = np.zeros((len(COMMANDS), 2))  # sum of the main error, count
     for b in loader:
         b = _to(b, cfg.device)
         out = net(b["image"], b["command"], b["speed"])
-        e = (out["control"] - b["target"]).abs()
+        if cfg.target == "path":
+            pt = (out["path"] - b["path"]).norm(dim=2)  # B x K point distances (m)
+            e = torch.stack([pt.mean(1), pt[:, -1], (out["speed"] - b["target_speed"]).abs()], 1)
+        else:
+            e = (out["control"] - b["target"]).abs()
         err += e.sum(0).cpu().numpy()
         n += len(e)
         m = b["depth_mask"]
@@ -67,11 +95,26 @@ def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
             sel = b["command"] == c
             per_cmd[c] += [float(e[sel, 0].sum()), int(sel.sum())]
     mae = err / max(n, 1)
-    res = {"val_steer_mae": mae[0], "val_accel_mae": mae[1], "val_depth_l1": depth_sum / max(depth_n, 1)}
-    res["val_control"] = cfg.steer_weight * mae[0] + cfg.accel_weight * mae[1]  # model selection: controls only
+    res = {"val_depth_l1": depth_sum / max(depth_n, 1)}
+    if cfg.target == "path":
+        res.update(val_path_l1=mae[0], val_path_end_l1=mae[1], val_speed_mae=mae[2])
+        res["val_score"] = mae[0] + cfg.speed_weight * mae[2]
+        main = "val_path_l1"
+    else:
+        res.update(val_steer_mae=mae[0], val_accel_mae=mae[1])
+        res["val_control"] = res["val_score"] = cfg.steer_weight * mae[0] + cfg.accel_weight * mae[1]
+        main = "val_steer_mae"
     for c, name in enumerate(COMMANDS):
-        res[f"val_steer_mae_{name}"] = per_cmd[c, 0] / per_cmd[c, 1] if per_cmd[c, 1] else float("nan")
+        res[f"{main}_{name}"] = per_cmd[c, 0] / per_cmd[c, 1] if per_cmd[c, 1] else float("nan")
     return res
+
+
+def _epoch_line(epoch: int, row: dict, cfg: TrainConfig) -> str:
+    if cfg.target == "path":
+        val = f"val path {row['val_path_l1']:.3f} m (end {row['val_path_end_l1']:.2f}) speed {row['val_speed_mae']:.2f}"
+    else:
+        val = f"val steer {row['val_steer_mae']:.4f} accel {row['val_accel_mae']:.4f}"
+    return f"epoch {epoch:3d}  train {row['train_total']:.4f}  {val} depth {row['val_depth_l1']:.4f}  {row['seconds']:.0f}s"
 
 
 def run_training(cfg: TrainConfig, log=print) -> dict:
@@ -82,33 +125,31 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
     cfg = replace(cfg, command_windows=spec.get("command_windows", {"approach_m": 30.0, "exit_m": 5.0}))
     (out / "config.json").write_text(json.dumps(asdict(cfg), indent=1))
     cache = load_cache(Path(cfg.cache))
-    train_rows = select_frames(cache.index, "train", cfg.include_start)
-    val_rows = select_frames(cache.index, "val", cfg.include_start)
+    train_rows, val_rows = _rows(cache, "train", cfg), _rows(cache, "val", cfg)
     if len(train_rows) == 0 or len(val_rows) == 0:
         raise ValueError(f"need train and val frames, got {len(train_rows)} / {len(val_rows)}")
-    train_ds = DrivingFrames(cache, train_rows, augment=True)
-    val_ds = DrivingFrames(cache, val_rows)
+    train_ds = DrivingFrames(cache, train_rows, augment=True, target=cfg.target)
+    val_ds = DrivingFrames(cache, val_rows, target=cfg.target)
     weights = sampling_weights(cache.index.iloc[train_rows].reset_index(drop=True), cfg.recovery_fraction,
                                cfg.command_power)
     sampler = WeightedRandomSampler(torch.as_tensor(weights, dtype=torch.double),
                                     cfg.samples_per_epoch or len(train_rows), replacement=True,
                                     generator=torch.Generator().manual_seed(cfg.seed))
     train_dl, val_dl = _loader(train_ds, cfg, sampler), _loader(val_ds, cfg)
-    net = DrivingNet(pretrained=cfg.pretrained).to(cfg.device)
+    net = DrivingNet(pretrained=cfg.pretrained, head=cfg.target, use_speed=cfg.use_speed).to(cfg.device)
     opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     steps = cfg.epochs * len(train_dl)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg.lr, total_steps=steps, pct_start=0.1)
-    log(f"train {len(train_rows)} frames ({int((cache.index['phase'].iloc[train_rows] == 'recovery').sum())} "
-        f"recovery, sampled at {cfg.recovery_fraction:.0%}), val {len(val_rows)}, {len(train_dl)} batches/epoch")
-    best, best_epoch, fields = float("inf"), 0, None
+    log(f"{cfg.target} model: train {len(train_rows)} frames "
+        f"({int((cache.index['phase'].iloc[train_rows] == 'recovery').sum())} recovery, sampled at "
+        f"{cfg.recovery_fraction:.0%}), val {len(val_rows)}, {len(train_dl)} batches/epoch")
+    best, best_epoch, writer = float("inf"), 0, None
     with open(out / "metrics.csv", "w", newline="") as fh:
         for epoch in range(1, cfg.epochs + 1):
             t0, net = time.monotonic(), net.train()
             sums, nb = {}, 0
             for b in train_dl:
-                b = _to(b, cfg.device)
-                loss, parts = driving_loss(net(b["image"], b["command"], b["speed"]), b, cfg.depth_weight,
-                                           cfg.steer_weight, cfg.accel_weight)
+                loss, parts = _loss(net, _to(b, cfg.device), cfg)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
@@ -117,20 +158,17 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
                 nb += 1
             row = {"epoch": epoch, **{f"train_{k}": v / nb for k, v in sums.items()}, **evaluate(net, val_dl, cfg),
                    "lr": sched.get_last_lr()[0], "seconds": round(time.monotonic() - t0, 1)}
-            if fields is None:
-                fields = list(row)
-                writer = csv.DictWriter(fh, fieldnames=fields)
+            if writer is None:
+                writer = csv.DictWriter(fh, fieldnames=list(row))
                 writer.writeheader()
             writer.writerow(row)
             fh.flush()
             state = {"model": net.state_dict(), "config": asdict(cfg), "epoch": epoch, "metrics": row}
             torch.save(state, out / "last.pt")
-            if row["val_control"] < best:
-                best, best_epoch = row["val_control"], epoch
+            if row["val_score"] < best:
+                best, best_epoch = row["val_score"], epoch
                 torch.save(state, out / "best.pt")
-            log(f"epoch {epoch:3d}  train {row['train_total']:.4f}  val steer {row['val_steer_mae']:.4f} "
-                f"accel {row['val_accel_mae']:.4f} depth {row['val_depth_l1']:.4f}  {row['seconds']:.0f}s"
-                + ("  *" if best_epoch == epoch else ""))
+            log(_epoch_line(epoch, row, cfg) + ("  *" if best_epoch == epoch else ""))
     summary = {"best_val": best, "best_epoch": best_epoch, "train_frames": len(train_rows),
                "val_frames": len(val_rows)}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))

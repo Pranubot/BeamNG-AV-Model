@@ -115,3 +115,17 @@ def test_speed_controller_tracks_the_command_speed():
         v = max(v + dt * (3.0 * a - 0.05 * v), 0.0)
     assert abs(v - 8.3) < 0.5
     assert sc.accel("follow_lane", 12.0, dt) < 0  # too fast: brake
+
+
+def test_path_policy_acts_with_pure_pursuit_and_the_predicted_speed(tmp_path):
+    torch.manual_seed(0)
+    net = DrivingNet(pretrained=False, head="path", use_speed=False).eval()
+    ckpt = tmp_path / "path.pt"
+    torch.save({"model": net.state_dict(), "config": {"cache": "none", "target": "path", "use_speed": False}}, ckpt)
+    pol = Policy(ckpt, device="cpu")
+    rgb = (np.random.default_rng(1).random((480, 640, 3)) * 255).astype(np.uint8)
+    d = pol.act(rgb, speed=0.0, command="right", dt=0.1)
+    path, tgt = pol.predict_path(rgb, "right")
+    from avtrain.pathing import pursuit_steer
+    assert np.isclose(d["steer"], pursuit_steer(path, 8.0)) and np.isclose(d["target_speed"], tgt)
+    assert (d["accel"] > 0) == (tgt > 0.0)  # from rest, any positive target speed means throttle

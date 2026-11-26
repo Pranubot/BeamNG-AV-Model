@@ -13,8 +13,12 @@ import numpy as np
 import torch
 
 from .cache import CacheSpec, resize_rgb
+from .closedloop import SpeedController
 from .data import COMMANDS, SPEED_SCALE
 from .model import DrivingNet
+from .pathing import pursuit_steer
+
+LOOKAHEAD_M = 8.0  # pure-pursuit look-ahead (best fixed value against the AI's steering on cov1)
 
 
 class Policy:
@@ -29,7 +33,9 @@ class Policy:
         win = self.config.get("command_windows") or {"approach_m": 30.0, "exit_m": 5.0}
         self.command_windows = (float(win["approach_m"]), float(win["exit_m"]))
         self.device = device
-        self.net = DrivingNet(pretrained=False)
+        self.head = self.config.get("target", "control")
+        self.net = DrivingNet(pretrained=False, head=self.head, use_speed=self.config.get("use_speed", True))
+        self.speed_ctl = SpeedController(route_speed=8.3)  # path head: tracks the predicted target speed
         self.net.load_state_dict(state["model"])
         self.net.to(device).eval()
 
@@ -43,3 +49,24 @@ class Policy:
         spd = torch.tensor([speed / SPEED_SCALE], dtype=torch.float32, device=self.device)
         steer, accel = self.net(img, cmd, spd)["control"][0].tolist()
         return float(steer), float(accel)
+
+    @torch.no_grad()
+    def predict_path(self, rgb: np.ndarray, command: str) -> tuple[np.ndarray, float]:
+        img = torch.from_numpy(np.array(self.preprocess(rgb))).permute(2, 0, 1).float()[None].to(self.device) / 255.0
+        out = self.net(img, torch.tensor([COMMANDS.index(command)], device=self.device))
+        return out["path"][0].cpu().numpy(), float(out["speed"][0])
+
+    def reset(self) -> None:
+        self.speed_ctl.reset()
+
+    def act(self, rgb: np.ndarray, speed: float, command: str, dt: float) -> dict:
+        # Steering and accel for this frame, whatever the head: a control model
+        # outputs them; a path model's path is followed with pure pursuit and its
+        # target speed is tracked by a PI controller.
+        if self.head == "control":
+            steer, accel = self.predict(rgb, speed, command)
+            return {"steer": steer, "accel": accel}
+        path, target_speed = self.predict_path(rgb, command)
+        return {"steer": pursuit_steer(path, LOOKAHEAD_M), "accel": self.speed_ctl.accel_to(target_speed, speed, dt),
+                "target_speed": target_speed, "path_end": [round(float(v), 2) for v in path[-1]],
+                "path_mid": [round(float(v), 2) for v in path[len(path) // 2 - 1]]}

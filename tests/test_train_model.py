@@ -49,3 +49,44 @@ def test_training_step_reduces_the_loss_on_a_fixed_batch():
         opt.step()
         losses.append(loss.item())
     assert losses[-1] < 0.5 * losses[0]
+
+
+def path_batch(b=4, hw=(64, 96), k=10):
+    base = batch(b, hw)
+    base["path"] = torch.stack([torch.stack([torch.arange(2.0, 21.0, 2.0), torch.zeros(k)], 1)] * b)
+    base["target_speed"] = torch.full((b,), 8.0)
+    return base
+
+
+def test_path_head_outputs_a_path_and_a_speed_without_a_speed_input():
+    from avtrain.pathing import PATH_DISTANCES
+    net = DrivingNet(pretrained=False, head="path", use_speed=False).eval()
+    b = path_batch()
+    out = net(b["image"], b["command"])
+    assert out["path"].shape == (4, len(PATH_DISTANCES), 2) and out["speed"].shape == (4,)
+    assert (out["speed"] >= 0).all() and "control" not in out
+
+
+def test_path_model_ignores_the_speed_input_when_told_to():
+    net = DrivingNet(pretrained=False, head="path", use_speed=False).eval()
+    b = path_batch()
+    with torch.no_grad():
+        a = net(b["image"], b["command"], torch.zeros(4))["path"]
+        c = net(b["image"], b["command"], torch.full((4,), 5.0))["path"]
+    assert torch.equal(a, c)
+
+
+def test_path_training_step_reduces_the_loss():
+    from avtrain.model import path_loss
+    torch.manual_seed(0)
+    net = DrivingNet(pretrained=False, head="path", use_speed=False)
+    b = path_batch()
+    opt = torch.optim.Adam(net.parameters(), 1e-3)
+    losses = []
+    for _ in range(20):
+        loss, parts = path_loss(net(b["image"], b["command"]), b, depth_weight=0.5)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        losses.append(loss.item())
+    assert losses[-1] < 0.5 * losses[0] and set(parts) == {"path", "speed", "depth", "total"}

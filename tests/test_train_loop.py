@@ -21,3 +21,20 @@ def test_run_training_writes_metrics_and_checkpoints(tmp_path):
     assert conf["epochs"] == 2 and conf["command_windows"] == {"approach_m": 30.0, "exit_m": 5.0}
     assert np.isfinite(summary["best_val"]) and summary["best_epoch"] in (1, 2)
     assert summary["train_frames"] == 11 and summary["val_frames"] == 5  # valid labels only
+
+
+def test_run_training_in_path_mode_uses_frames_with_a_path(tmp_path):
+    from avtrain.pathing import PATH_DISTANCES
+    eps = [make_episode(tmp_path / "in", "ep_a", 12, "train"), make_episode(tmp_path / "in", "ep_b", 6, "val")]
+    build_cache(eps, tmp_path / "cache", CacheSpec((32, 48), (8, 12)), workers=1)
+    paths = np.zeros((18, len(PATH_DISTANCES), 2), np.float32)
+    paths[:, :, 0] = PATH_DISTANCES
+    paths[3] = np.nan  # a train frame with no valid path is skipped
+    np.save(tmp_path / "cache" / "paths.npy", paths)
+    np.save(tmp_path / "cache" / "target_speed.npy", np.full(18, 8.0, np.float32))
+    cfg = TrainConfig(cache=str(tmp_path / "cache"), out=str(tmp_path / "run"), epochs=1, batch_size=4, workers=0,
+                      pretrained=False, device="cpu", recovery_fraction=0.2, target="path", use_speed=False)
+    summary = run_training(cfg, log=lambda *a: None)
+    assert summary["train_frames"] == 10 and np.isfinite(summary["best_val"])
+    header = (tmp_path / "run" / "metrics.csv").read_text().splitlines()[0]
+    assert "val_path_l1" in header and "val_speed_mae" in header and "val_steer_mae" not in header

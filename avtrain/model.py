@@ -1,9 +1,13 @@
 """Command-conditioned driving policy with an auxiliary depth head.
 
-ResNet-18 encoder -> pooled features + speed -> one control branch per
-navigation command (steering, throttle-minus-brake). A small decoder predicts
-inverse depth at 1/4 of the input resolution from the same encoder (plan
-section 8); it is a training signal only and is ignored at inference.
+ResNet-18 encoder -> pooled features (+ speed) -> one branch per navigation
+command. Two heads:
+  * "control": steering and throttle-minus-brake for this frame (v1-v6)
+  * "path": the expert's path over the next 2-20 m (vehicle frame) and its speed
+    1 s ahead, driven with pure pursuit (avtrain.pathing); trained without the
+    speed input, which made control models settle at ~2 m/s (inertia)
+A small decoder predicts inverse depth at 1/4 of the input resolution from the
+same encoder (plan section 8); it is a training signal only.
 """
 
 from __future__ import annotations
@@ -13,10 +17,12 @@ import torch.nn.functional as F
 from torch import nn
 from torchvision.models import ResNet18_Weights, resnet18
 
-from .data import COMMANDS
+from .data import COMMANDS, SPEED_SCALE
+from .pathing import PATH_DISTANCES
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
+PATH_SCALE_M = 10.0  # path outputs are predicted in units of 10 m
 
 
 def _up(cin: int, cout: int) -> nn.Sequential:
@@ -26,8 +32,14 @@ def _up(cin: int, cout: int) -> nn.Sequential:
 
 
 class DrivingNet(nn.Module):
-    def __init__(self, pretrained: bool = True, n_commands: int = len(COMMANDS), hidden: int = 256):
+    def __init__(self, pretrained: bool = True, n_commands: int = len(COMMANDS), hidden: int = 256,
+                 head: str = "control", use_speed: bool = True):
         super().__init__()
+        if head not in ("control", "path"):
+            raise ValueError(f"unknown head {head!r}")
+        self.head, self.use_speed = head, use_speed
+        self.n_points = len(PATH_DISTANCES)
+        n_out = 2 if head == "control" else 2 * self.n_points + 1
         trunk = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1 if pretrained else None)
         self.encoder = nn.Sequential(*list(trunk.children())[:-2])  # up to layer4: 512 ch, stride 32
         self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False)
@@ -35,18 +47,27 @@ class DrivingNet(nn.Module):
         self.speed_fc = nn.Sequential(nn.Linear(1, 64), nn.ReLU(inplace=True))
         self.joint = nn.Sequential(nn.Linear(512 + 64, hidden), nn.ReLU(inplace=True), nn.Dropout(0.3))
         self.branches = nn.ModuleList(
-            nn.Sequential(nn.Linear(hidden, hidden), nn.ReLU(inplace=True), nn.Linear(hidden, 2))
+            nn.Sequential(nn.Linear(hidden, hidden), nn.ReLU(inplace=True), nn.Linear(hidden, n_out))
             for _ in range(n_commands))
         self.depth_head = nn.Sequential(_up(512, 256), _up(256, 128), _up(128, 64), nn.Conv2d(64, 1, 3, padding=1))
 
-    def forward(self, image: torch.Tensor, command: torch.Tensor, speed: torch.Tensor) -> dict:
+    def forward(self, image: torch.Tensor, command: torch.Tensor, speed: torch.Tensor | None = None) -> dict:
         feat = self.encoder((image - self.mean) / self.std)
-        x = self.joint(torch.cat([feat.mean((2, 3)), self.speed_fc(speed.view(-1, 1))], 1))
-        every = torch.stack([b(x) for b in self.branches], 1)          # B x commands x 2
-        control = every[torch.arange(len(x), device=x.device), command]
+        pooled = feat.mean((2, 3))
+        if self.use_speed:
+            spd = self.speed_fc(speed.view(-1, 1))
+        else:  # same layer shapes either way; the speed path carries nothing
+            spd = torch.zeros(len(pooled), 64, device=pooled.device, dtype=pooled.dtype)
+        x = self.joint(torch.cat([pooled, spd], 1))
+        every = torch.stack([b(x) for b in self.branches], 1)          # B x commands x n_out
+        y = every[torch.arange(len(x), device=x.device), command]
         h, w = image.shape[2] // 4, image.shape[3] // 4
-        depth = F.interpolate(self.depth_head(feat), size=(h, w), mode="bilinear", align_corners=False)
-        return {"control": control, "depth": F.softplus(depth[:, 0])}
+        depth = F.softplus(F.interpolate(self.depth_head(feat), size=(h, w), mode="bilinear",
+                                         align_corners=False)[:, 0])
+        if self.head == "control":
+            return {"control": y, "depth": depth}
+        path = y[:, :-1].reshape(-1, self.n_points, 2) * PATH_SCALE_M
+        return {"path": path, "speed": F.softplus(y[:, -1]) * SPEED_SCALE, "depth": depth}
 
 
 def driving_loss(out: dict, batch: dict, depth_weight: float = 0.5, steer_weight: float = 1.0,
@@ -61,3 +82,19 @@ def driving_loss(out: dict, batch: dict, depth_weight: float = 0.5, steer_weight
     total = steer_weight * steer + accel_weight * accel + (depth_weight * depth if depth_weight > 0 else 0)
     parts = {"steer": steer.item(), "accel": accel.item(), "depth": depth.item(), "total": float(total)}
     return total, parts
+
+
+def _depth_term(out: dict, batch: dict) -> torch.Tensor:
+    mask = batch["depth_mask"]
+    return (out["depth"] - batch["depth"]).abs()[mask].mean() if mask.any() else out["depth"].sum() * 0
+
+
+def path_loss(out: dict, batch: dict, depth_weight: float = 0.5, speed_weight: float = 0.1
+              ) -> tuple[torch.Tensor, dict]:
+    # Mean L1 over path points (m) + speed_weight x L1 on the target speed (m/s)
+    # + depth_weight x masked L1 on inverse depth.
+    path = (out["path"] - batch["path"]).abs().mean()
+    speed = F.l1_loss(out["speed"], batch["target_speed"])
+    depth = _depth_term(out, batch)
+    total = path + speed_weight * speed + (depth_weight * depth if depth_weight > 0 else 0)
+    return total, {"path": path.item(), "speed": speed.item(), "depth": depth.item(), "total": float(total)}

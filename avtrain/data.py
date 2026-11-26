@@ -73,8 +73,11 @@ def sampling_weights(rows: pd.DataFrame, recovery_fraction: float, command_power
 class DrivingFrames(Dataset):
     """Samples for the rows `rows` of a FrameCache."""
 
-    def __init__(self, cache: FrameCache, rows: np.ndarray, augment: bool = False):
-        self.cache, self.rows, self.augment = cache, np.asarray(rows), augment
+    def __init__(self, cache: FrameCache, rows: np.ndarray, augment: bool = False, target: str = "control"):
+        # target "control": steering/accel labels; "path": path and target speed (avtrain.pathtargets)
+        self.cache, self.rows, self.augment, self.target = cache, np.asarray(rows), augment, target
+        if target == "path" and (cache.paths is None or cache.target_speed is None):
+            raise ValueError("cache has no path targets; run tools.build_path_targets")
         sub = cache.index.iloc[self.rows]
         self.targets = targets(sub)
         self.commands = sub["command"].map({c: i for i, c in enumerate(COMMANDS)}).to_numpy()
@@ -108,6 +111,11 @@ class DrivingFrames(Dataset):
             tint = 0.92 + 0.16 * torch.rand(3, 1, 1)  # per-channel colour shift
             img = (img * gain * tint + bias + 0.02 * torch.randn_like(img)).clamp(0, 1)
         depth = torch.from_numpy(np.array(self.cache.depth[r], dtype=np.float32))
-        return {"image": img, "command": torch.tensor(int(self.commands[i])),
-                "speed": torch.tensor(self.speed[i]), "target": torch.from_numpy(self.targets[i]),
-                "depth": depth, "depth_mask": depth > 0}
+        sample = {"image": img, "command": torch.tensor(int(self.commands[i])), "speed": torch.tensor(self.speed[i]),
+                  "depth": depth, "depth_mask": depth > 0}
+        if self.target == "path":
+            sample["path"] = torch.from_numpy(np.array(self.cache.paths[r], dtype=np.float32))
+            sample["target_speed"] = torch.tensor(float(self.cache.target_speed[r]))
+        else:
+            sample["target"] = torch.from_numpy(self.targets[i])
+        return sample

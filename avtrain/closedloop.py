@@ -120,7 +120,13 @@ class SpeedController:
     def target(self, command: str) -> float:
         return self.route_speed * self.COMMAND_FACTOR.get(command, 1.0)
 
+    def reset(self) -> None:
+        self.integral = 0.0
+
     def accel(self, command: str, speed: float, dt: float) -> float:
-        err = self.target(command) - speed
+        return self.accel_to(self.target(command), speed, dt)
+
+    def accel_to(self, target_speed: float, speed: float, dt: float) -> float:
+        err = target_speed - speed
         self.integral = float(np.clip(self.integral + err * dt, -self.i_max, self.i_max))
         return float(np.clip(self.kp * err + self.ki * self.integral, -1.0, 1.0))

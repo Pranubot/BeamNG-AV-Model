@@ -44,6 +44,8 @@ class FrameCache:
     index: pd.DataFrame
     spec: CacheSpec
     path: Path | None = None  # set by load_cache; lets DataLoader workers reopen the memmaps
+    paths: np.ndarray | None = None         # N x K x 2 path labels (tools.build_path_targets), NaN = none
+    target_speed: np.ndarray | None = None  # N speed 1 s ahead, NaN = none
 
 
 def resize_rgb(rgb: np.ndarray, out_hw: tuple[int, int]) -> np.ndarray:
@@ -138,5 +140,7 @@ def load_cache(path: Path) -> FrameCache:
     path = Path(path)
     raw = json.loads((path / "spec.json").read_text())
     spec = CacheSpec(tuple(raw["image_hw"]), tuple(raw["depth_hw"]))
+    optional = {name: np.load(path / f"{name}.npy") if (path / f"{name}.npy").exists() else None
+                for name in ("paths", "target_speed")}
     return FrameCache(np.load(path / "images.npy", mmap_mode="r"), np.load(path / "depth.npy", mmap_mode="r"),
-                      pd.read_parquet(path / "index.parquet"), spec, path)
+                      pd.read_parquet(path / "index.parquet"), spec, path, **optional)

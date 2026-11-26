@@ -120,6 +120,8 @@ class PolicyDrive:
         monitor = DriveMonitor(r.length, self.start_m, speed_mps)
         speed_ctl = SpeedController(speed_mps) if self.args.speed_control else None
         frames_dir = self.out / "frames" / self.route_id
+        self.policy.reset()
+        path_model = self.policy.head == "path"
         termination, frame, t_wall0, launch_frames = None, 0, time.monotonic(), 0
         with (self.out / f"{self.route_id}.jsonl").open("w", encoding="utf-8") as fh:
             try:
@@ -138,10 +140,11 @@ class PolicyDrive:
                         raise RuntimeError("camera returned no colour frame")
                     arr = np.frombuffer(raw, np.uint8)
                     rgb = arr.reshape(h, w, -1)[:, :, :3]
-                    steer, accel = self.policy.predict(rgb, speed, command)
+                    decision = self.policy.act(rgb, speed, command, dt)
+                    steer, accel = decision["steer"], decision["accel"]
                     applied = speed_ctl.accel(command, speed, dt) if speed_ctl else accel
-                    ctl = controls_from_output(steer, applied, speed,
-                                               launch_assist=not (self.args.no_launch_assist or speed_ctl))
+                    assist = not (self.args.no_launch_assist or speed_ctl or path_model)
+                    ctl = controls_from_output(steer, applied, speed, launch_assist=assist)
                     launch = bool(ctl.pop("launch", False))
                     launch_frames += launch
                     self.ego.control(**ctl)
@@ -154,7 +157,8 @@ class PolicyDrive:
                                          "command": command, "steer": round(steer, 4), "accel": round(accel, 4),
                                          "accel_applied": round(applied, 4),
                                          **{k: round(v, 4) for k, v in ctl.items()}, "launch": launch,
-                                         "damage": round(damage, 2)})
+                                         "damage": round(damage, 2),
+                                         **{k: v for k, v in decision.items() if k not in ("steer", "accel")}})
                                + "\n")
                     if self.args.save_frames and frame % self.args.save_frames == 0:
                         frames_dir.mkdir(parents=True, exist_ok=True)

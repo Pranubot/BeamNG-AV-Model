@@ -90,3 +90,15 @@ def test_driving_frames_returns_tensors_for_the_model():
     assert s["command"].item() == COMMANDS.index("left")
     assert s["target"].shape == (2,) and np.isclose(s["speed"].item(), 0.9)
     assert s["depth"].shape == (2, 3) and s["depth_mask"].tolist() == [[True] * 3, [False] * 3]
+
+
+def test_driving_frames_can_return_path_targets():
+    from avtrain.pathing import PATH_DISTANCES
+    c = fake_cache()
+    k = len(PATH_DISTANCES)
+    paths = np.zeros((10, k, 2), np.float32)
+    paths[:, :, 0] = PATH_DISTANCES
+    c = FrameCache(c.images, c.depth, c.index, c.spec, None, paths, np.full(10, 7.5, np.float32))
+    s = DrivingFrames(c, np.arange(9), target="path")[3]
+    assert s["path"].shape == (k, 2) and float(s["path"][-1, 0]) == 20.0
+    assert float(s["target_speed"]) == 7.5 and "target" not in s
