@@ -20,13 +20,24 @@ COLLISION_DAMAGE = 50.0   # damage rise per frame that ends the drive
 TIME_FACTOR = 2.5         # time limit: this many times the route time at the target speed
 
 
-def controls_from_output(steer: float, accel: float, speed: float) -> dict:
+LAUNCH_SPEED_MPS = 1.5    # launch assist below this speed...
+LAUNCH_THROTTLE = 0.1     # ...gives at least this much throttle (the AI pulls away with ~0.05-0.12)
+LAUNCH_BRAKE_ACCEL = -0.2  # ...unless the policy asks for real braking
+
+
+def controls_from_output(steer: float, accel: float, speed: float, launch_assist: bool = False) -> dict:
+    # launch_assist: from rest, the policy's small accel (inside its error) is
+    # lifted to LAUNCH_THROTTLE; the result says whether it applied ("launch").
+    launch = launch_assist and speed < LAUNCH_SPEED_MPS and LAUNCH_BRAKE_ACCEL < accel < LAUNCH_THROTTLE
+    if launch:
+        accel = LAUNCH_THROTTLE
     throttle, brake = max(accel, 0.0), max(-accel, 0.0)
     parking = 0.0
     if speed < STOP_SPEED_MPS and brake > 0:
         brake, parking = 0.0, 1.0
-    return {"steering": float(np.clip(steer, -1.0, 1.0)), "throttle": float(min(throttle, 1.0)),
-            "brake": float(min(brake, 1.0)), "parkingbrake": parking}
+    out = {"steering": float(np.clip(steer, -1.0, 1.0)), "throttle": float(min(throttle, 1.0)),
+           "brake": float(min(brake, 1.0)), "parkingbrake": parking}
+    return {**out, "launch": launch} if launch_assist else out
 
 
 class DriveMonitor:

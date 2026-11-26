@@ -19,6 +19,16 @@ def test_controls_hold_the_parking_brake_instead_of_braking_at_a_standstill():
     assert c["brake"] == 0.0 and c["parkingbrake"] == 1.0
 
 
+def test_launch_assist_gives_minimum_throttle_from_rest_only():
+    # The AI's pull-away throttle is ~0.05-0.10, inside the model's accel error,
+    # so a model can sit at a standstill predicting -0.03 forever (v3-v5).
+    c = controls_from_output(steer=0.0, accel=-0.03, speed=0.0, launch_assist=True)
+    assert c["throttle"] == 0.1 and c["parkingbrake"] == 0.0 and c["launch"]
+    assert controls_from_output(0.0, -0.5, 0.0, launch_assist=True)["parkingbrake"] == 1.0  # real braking wins
+    assert not controls_from_output(0.0, -0.03, 8.0, launch_assist=True)["launch"]           # moving: no assist
+    assert "launch" not in controls_from_output(0.0, 0.2, 0.0)
+
+
 def step(m, t, **kw):
     base = dict(progress_m=t * 8.0, lateral=2.75, lane_target=2.75, half_width=5.5, damage=0.0, speed=8.0)
     return m.update(t=t, **{**base, **kw})

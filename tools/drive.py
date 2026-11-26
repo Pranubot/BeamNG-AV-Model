@@ -57,6 +57,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--start-m", nargs="*", default=["train_09=50"], metavar="ROUTE=M",
                    help="spawn further along these routes (train_09 starts in a dip the car cannot leave)")
     p.add_argument("--save-frames", type=int, default=0, help="keep every Nth camera frame as JPEG (0 = none)")
+    p.add_argument("--no-launch-assist", action="store_true",
+                   help="no minimum throttle from rest (avtrain.closedloop.controls_from_output)")
     p.add_argument("--device", default="cuda")
     return p.parse_args()
 
@@ -112,7 +114,7 @@ class PolicyDrive:
         schedule = CommandSchedule(self.maneuvers)
         monitor = DriveMonitor(r.length, self.start_m, speed_mps)
         frames_dir = self.out / "frames" / self.route_id
-        termination, frame, t_wall0 = None, 0, time.monotonic()
+        termination, frame, t_wall0, launch_frames = None, 0, time.monotonic(), 0
         with (self.out / f"{self.route_id}.jsonl").open("w", encoding="utf-8") as fh:
             try:
                 while termination is None:
@@ -131,7 +133,9 @@ class PolicyDrive:
                     arr = np.frombuffer(raw, np.uint8)
                     rgb = arr.reshape(h, w, -1)[:, :, :3]
                     steer, accel = self.policy.predict(rgb, speed, command)
-                    ctl = controls_from_output(steer, accel, speed)
+                    ctl = controls_from_output(steer, accel, speed, launch_assist=not self.args.no_launch_assist)
+                    launch = bool(ctl.pop("launch", False))
+                    launch_frames += launch
                     self.ego.control(**ctl)
                     t = frame * dt
                     termination = monitor.update(t, progress, lateral, lane_target, r.points[tracker.index, 3] / 2,
@@ -140,7 +144,8 @@ class PolicyDrive:
                                          "speed": round(speed, 3), "progress_m": round(progress, 2),
                                          "lateral_m": round(lateral, 3), "lane_target_m": round(lane_target, 3),
                                          "command": command, "steer": round(steer, 4), "accel": round(accel, 4),
-                                         **{k: round(v, 4) for k, v in ctl.items()}, "damage": round(damage, 2)})
+                                         **{k: round(v, 4) for k, v in ctl.items()}, "launch": launch,
+                                         "damage": round(damage, 2)})
                                + "\n")
                     if self.args.save_frames and frame % self.args.save_frames == 0:
                         frames_dir.mkdir(parents=True, exist_ok=True)
@@ -157,7 +162,7 @@ class PolicyDrive:
                 self.cam.remove()
         summary = {"route_id": self.route_id, "split": r.raw["split"], "termination": termination,
                    "frames": frame, "wall_seconds": round(time.monotonic() - t_wall0, 1),
-                   "start_m": self.start_m, **monitor.summary()}
+                   "start_m": self.start_m, "launch_assist_frames": launch_frames, **monitor.summary()}
         return termination, summary
 
 
