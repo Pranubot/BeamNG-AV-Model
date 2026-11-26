@@ -167,5 +167,9 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       scaled to 60%; centre side cut at 1.2 m. Checker compares every frame's command with the plan
       (two adjacent same-command junctions with overlapping windows had failed the segment count);
       damage below 1 unit per frame is no longer a collision
-- [ ] Pilot 6: settled, kerb-guarded perturbations on the same routes
+- [x] Pilot 6 (`data/stage1/pilot6`, same 5 routes): safe. Every route arrived, no damage, all hard
+      checks passed, 18/18 perturbations recovered (all started settled, within 0.51 m), override
+      applied on exactly the labelled frames, closest approach to the road edge 1.7 m (centre),
+      telemetry.jsonl complete. Pushes are small: |push| 0.05-0.71 m (median ~0.2 m), steer
+      0.019-0.097; 218 valid recovery frames (pilot 5: 490)
 - [ ] Clean baseline collection with per-episode variation (plan section 12)
