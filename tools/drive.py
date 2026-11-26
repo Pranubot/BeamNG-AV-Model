@@ -1,0 +1,228 @@
+"""Closed-loop test: a trained policy drives planned routes in BeamNG (no AI driver).
+
+    python -m tools.drive --model depth05 --routes test --run-name depth05_test
+    python -m tools.drive --model v3 --routes test_01 --save-frames 5     # also keep every 5th frame
+
+Each route: spawn in the right lane at the route start, settle, then every
+frame (10 Hz, paused rendering like tools.collect) the policy gets the centre
+camera, the car's speed and the route's navigation command, and its steering
+and throttle/brake go straight to the car. A drive ends on arrival, leaving
+the road or the route, a collision, a stall or the time limit
+(avmap closed-loop rules: avtrain.closedloop.DriveMonitor).
+
+Output: outputs/drive/<run>/<route_id>.jsonl (per frame), summary.json, and
+optionally frames/<route_id>/<frame>.jpg.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from beamngpy import BeamNGpy, Scenario, Vehicle
+from beamngpy.sensors import Camera, Damage, Electrics, Timer
+from PIL import Image
+
+from beamng_harness.config import load_config
+
+from avmap import config as cfg
+from avmap.episode import signed_offset
+from avmap.route import PlannedRoute, RouteTracker
+from avmap.routeplan import CommandSchedule, Maneuver
+from avmap.sim import capture_adhoc
+from avtrain.closedloop import DriveMonitor, controls_from_output
+from avtrain.policy import Policy
+from tools.collect import resolve_routes
+
+log = logging.getLogger("drive")
+RUN_ROOT = cfg.OUTPUT_DIR / "drive"
+TRAIN_ROOT = cfg.OUTPUT_DIR / "train"
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--model", required=True, help="training run name (outputs/train/<run>/best.pt) or a .pt path")
+    p.add_argument("--routes", nargs="+", required=True, help="route ids, split names or 'all'")
+    p.add_argument("--route-set", default="stage1_cov")
+    p.add_argument("--run-name", default=None, help="default: <model>_<timestamp>")
+    p.add_argument("--config", default=str(cfg.REPO_ROOT / "configs" / "training_rig.yaml"))
+    p.add_argument("--lane-fraction", type=float, default=0.25, help="lane target used for the error metrics")
+    p.add_argument("--settle", type=float, default=3.0)
+    p.add_argument("--start-m", nargs="*", default=["train_09=50"], metavar="ROUTE=M",
+                   help="spawn further along these routes (train_09 starts in a dip the car cannot leave)")
+    p.add_argument("--save-frames", type=int, default=0, help="keep every Nth camera frame as JPEG (0 = none)")
+    p.add_argument("--device", default="cuda")
+    return p.parse_args()
+
+
+def checkpoint_path(model: str) -> Path:
+    p = Path(model)
+    return p if p.suffix == ".pt" else TRAIN_ROOT / model / "best.pt"
+
+
+class PolicyDrive:
+    """One route driven by the policy in a fresh scenario."""
+
+    def __init__(self, bng: BeamNGpy, hcfg, args, policy: Policy, route_id: str, start_m: float, out: Path):
+        self.bng, self.hcfg, self.args, self.policy = bng, hcfg, args, policy
+        self.route = PlannedRoute.load(f"{args.route_set}/{route_id}")
+        self.route_id, self.out = route_id, out
+        self.start_m = start_m
+        self.start_index = int(round(start_m / self.route.spacing))
+        self.maneuvers = [Maneuver(**m) for m in self.route.raw["maneuvers"]]
+        self.cam_cfg = hcfg.rig.cameras[0]
+
+    def setup(self) -> None:
+        hc, r, c = self.hcfg, self.route, self.cam_cfg
+        scenario = Scenario(hc.scenario.level, f"{hc.scenario.name}_drive_{self.route_id}")
+        self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license="POLICY")
+        for name, sensor in (("timer", Timer()), ("electrics", Electrics()), ("damage", Damage())):
+            self.ego.sensors.attach(name, sensor)
+        lane_offset = self.args.lane_fraction * r.points[self.start_index, 3]
+        pos, rot = r.spawn_pose(self.start_index, lane_offset)
+        scenario.add_vehicle(self.ego, pos=pos, rot_quat=rot)
+        scenario.make(self.bng)
+        self.bng.settings.set_deterministic(hc.capture.steps_per_second)
+        self.bng.scenario.load(scenario)
+        self.bng.scenario.start()
+        self.bng.control.pause()
+        self.cam = Camera(
+            c.name, self.bng, self.ego, requested_update_time=-1.0,
+            pos=tuple(c.pos), dir=tuple(c.dir), up=tuple(c.up), resolution=tuple(c.resolution),
+            field_of_view_y=c.fov_y_deg, near_far_planes=tuple(c.near_far_planes),
+            is_using_shared_memory=False, is_render_colours=True, is_render_depth=False,
+            is_render_annotations=False, is_render_instance=False, integer_depth=False,
+        )
+        self.ego.set_shift_mode("arcade")  # throttle/brake only; the policy has no gear output
+        self.bng.control.step(int(round(self.args.settle * hc.capture.steps_per_second)), wait=True)
+
+    def run(self) -> tuple[str, dict]:
+        r, c, hc = self.route, self.cam_cfg, self.hcfg
+        w, h = c.resolution
+        spf, dt = hc.steps_per_frame, 1.0 / hc.capture.hz
+        speed_mps = self.route.raw.get("speed_kph", 30.0) / 3.6
+        tracker = RouteTracker(r, self.start_index)
+        tracker.travelled = self.start_index * r.spacing
+        schedule = CommandSchedule(self.maneuvers)
+        monitor = DriveMonitor(r.length, self.start_m, speed_mps)
+        frames_dir = self.out / "frames" / self.route_id
+        termination, frame, t_wall0 = None, 0, time.monotonic()
+        with (self.out / f"{self.route_id}.jsonl").open("w", encoding="utf-8") as fh:
+            try:
+                while termination is None:
+                    self.ego.sensors.poll()
+                    st = self.ego.sensors["state"]
+                    damage = float(self.ego.sensors["damage"].get("damage", 0.0) or 0.0)
+                    speed = float(np.linalg.norm(st["vel"]))
+                    tracker.update(st["pos"])
+                    command, to_junction, progress = schedule.update(tracker.travelled)
+                    heading = r.heading(tracker.index, 4.0)
+                    lateral = signed_offset(st["pos"], r.points[tracker.index], heading)
+                    lane_target = self.args.lane_fraction * r.points[tracker.index, 3]
+                    raw = capture_adhoc({c.name: self.cam}, {c.name: (w, h)}, {c.name: False})[c.name]["colour"]
+                    if raw is None:
+                        raise RuntimeError("camera returned no colour frame")
+                    arr = np.frombuffer(raw, np.uint8)
+                    rgb = arr.reshape(h, w, -1)[:, :, :3]
+                    steer, accel = self.policy.predict(rgb, speed, command)
+                    ctl = controls_from_output(steer, accel, speed)
+                    self.ego.control(**ctl)
+                    t = frame * dt
+                    termination = monitor.update(t, progress, lateral, lane_target, r.points[tracker.index, 3] / 2,
+                                                 damage, speed)
+                    fh.write(json.dumps({"frame": frame, "t": round(t, 2), "pos": [round(v, 3) for v in st["pos"]],
+                                         "speed": round(speed, 3), "progress_m": round(progress, 2),
+                                         "lateral_m": round(lateral, 3), "lane_target_m": round(lane_target, 3),
+                                         "command": command, "steer": round(steer, 4), "accel": round(accel, 4),
+                                         **{k: round(v, 4) for k, v in ctl.items()}, "damage": round(damage, 2)})
+                               + "\n")
+                    if self.args.save_frames and frame % self.args.save_frames == 0:
+                        frames_dir.mkdir(parents=True, exist_ok=True)
+                        Image.fromarray(np.ascontiguousarray(rgb)).save(frames_dir / f"{frame:06d}.jpg", quality=85)
+                    if frame % 100 == 0:
+                        log.info("  %s frame %5d  %5.0f/%.0f m  %4.1f km/h  %-11s lane err %.2f m",
+                                 self.route_id, frame, progress, r.length, speed * 3.6, command,
+                                 abs(lateral - lane_target))
+                    self.bng.control.step(spf, wait=True)
+                    frame += 1
+            except KeyboardInterrupt:
+                termination = "user_interrupt"
+            finally:
+                self.cam.remove()
+        summary = {"route_id": self.route_id, "split": r.raw["split"], "termination": termination,
+                   "frames": frame, "wall_seconds": round(time.monotonic() - t_wall0, 1),
+                   "start_m": self.start_m, **monitor.summary()}
+        return termination, summary
+
+
+def aggregate(results: list[dict]) -> dict:
+    if not results:
+        return {}
+    dist = sum(r.get("distance_m", 0) for r in results)
+    deps = sum(r.get("lane_departures", 0) for r in results)
+    return {"routes": len(results), "arrived": sum(r["termination"] == "arrived" for r in results),
+            "mean_completion": round(float(np.mean([r.get("completion", 0) for r in results])), 4),
+            "distance_km": round(dist / 1000, 2),
+            "km_per_failure": round(dist / 1000 / max(sum(r["termination"] != "arrived" for r in results), 1), 2),
+            "lane_departures_per_km": round(deps / max(dist / 1000, 1e-3), 2),
+            "terminations": {t: sum(r["termination"] == t for r in results) for t in {r["termination"] for r in results}}}
+
+
+def main() -> int:
+    args = parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    hcfg = load_config(args.config)
+    ckpt = checkpoint_path(args.model)
+    if not ckpt.exists():
+        raise SystemExit(f"no checkpoint {ckpt}")
+    starts = {k: float(v) for k, v in (s.split("=") for s in args.start_m)}
+    routes = resolve_routes(args.routes, args.route_set)
+    run = args.run_name or f"{Path(args.model).stem if ckpt == Path(args.model) else args.model}_" \
+                           f"{datetime.now():%Y%m%d_%H%M%S}"
+    out = RUN_ROOT / run
+    if (out / "summary.json").exists():
+        raise SystemExit(f"{out} already exists")
+    out.mkdir(parents=True, exist_ok=True)
+    policy = Policy(ckpt, device=args.device)
+    log.info("model %s (epoch %s), %d routes -> %s", ckpt, policy.epoch, len(routes), out)
+    b = hcfg.beamng
+    bng = BeamNGpy(b.host, b.port, home=b.home or cfg.BNG_HOME, user=b.user)
+    bng.open(launch=b.launch)
+    results: list[dict] = []
+    try:
+        for route_id in routes:
+            log.info("route %s", route_id)
+            drive = PolicyDrive(bng, hcfg, args, policy, route_id, starts.get(route_id, 0.0), out)
+            try:
+                drive.setup()
+                termination, summary = drive.run()
+            except KeyboardInterrupt:
+                raise
+            except Exception as exc:  # record and continue with the next route
+                log.exception("route %s failed", route_id)
+                termination, summary = f"error: {exc}", {"route_id": route_id, "termination": f"error: {exc}"}
+            results.append(summary)
+            log.info("  -> %s: %.0f%% of the route, %s lane departures", termination,
+                     100 * summary.get("completion", 0), summary.get("lane_departures", "?"))
+            if termination == "user_interrupt":
+                break
+    finally:
+        report = {"model": str(ckpt), "epoch": policy.epoch, "route_set": args.route_set,
+                  "created": datetime.now().isoformat(), "aggregate": aggregate(results), "routes": results}
+        (out / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        log.info("summary: %s", report["aggregate"])
+        if bng.process is None:
+            bng.disconnect()
+        else:
+            bng.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

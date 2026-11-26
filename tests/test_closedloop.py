@@ -1,0 +1,77 @@
+import numpy as np
+import torch
+
+from avtrain.closedloop import DriveMonitor, controls_from_output
+from avtrain.model import DrivingNet
+from avtrain.policy import Policy
+
+
+def test_controls_split_accel_into_throttle_and_brake():
+    c = controls_from_output(steer=0.2, accel=0.4, speed=8.0)
+    assert c == {"steering": 0.2, "throttle": 0.4, "brake": 0.0, "parkingbrake": 0.0}
+    c = controls_from_output(steer=-1.7, accel=-0.3, speed=8.0)
+    assert c["steering"] == -1.0 and c["brake"] == 0.3 and c["throttle"] == 0.0
+
+
+def test_controls_hold_the_parking_brake_instead_of_braking_at_a_standstill():
+    # arcade shifting engages reverse when the brake is held at a standstill
+    c = controls_from_output(steer=0.0, accel=-0.5, speed=0.1)
+    assert c["brake"] == 0.0 and c["parkingbrake"] == 1.0
+
+
+def step(m, t, **kw):
+    base = dict(progress_m=t * 8.0, lateral=2.75, lane_target=2.75, half_width=5.5, damage=0.0, speed=8.0)
+    return m.update(t=t, **{**base, **kw})
+
+
+def test_monitor_arrives_and_reports_lane_keeping():
+    m = DriveMonitor(route_length=200.0, start_m=0.0, speed_mps=8.0)
+    t, out = 0.0, None
+    while out is None:
+        out = step(m, t, lateral=2.75 + 0.2 * np.sin(t))
+        t += 0.1
+    s = m.summary()
+    assert out == "arrived" and s["completion"] > 0.9 and s["lane_departures"] == 0
+    assert 0.05 < s["lane_error_mean_m"] < 0.2
+
+
+def test_monitor_ends_when_the_car_leaves_the_road():
+    m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0)
+    for i in range(5):
+        assert step(m, i * 0.1) is None
+    outs = [step(m, 0.5 + i * 0.1, lateral=7.0) for i in range(10)]  # 1.5 m past the road edge
+    assert "left_road" in outs
+    assert m.summary()["lane_departures"] == 1
+
+
+def test_monitor_ends_on_collision_and_on_a_stall():
+    m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0)
+    step(m, 0.0)
+    assert step(m, 0.1, damage=80.0) == "collision"
+    m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0, stall_s=2.0)
+    for i in range(10):
+        step(m, i * 0.1)
+    outs = [step(m, 1.0 + i * 0.1, speed=0.0, progress_m=8.0) for i in range(30)]
+    assert "stalled" in outs
+
+
+def test_monitor_counts_completion_from_the_start_point():
+    m = DriveMonitor(route_length=300.0, start_m=100.0, speed_mps=8.0)
+    step(m, 0.0, progress_m=100.0)
+    step(m, 0.1, progress_m=150.0)
+    assert np.isclose(m.summary()["completion"], 0.25)
+
+
+def test_policy_matches_the_model_on_a_preprocessed_frame(tmp_path):
+    torch.manual_seed(0)
+    net = DrivingNet(pretrained=False).eval()
+    ckpt = tmp_path / "best.pt"
+    torch.save({"model": net.state_dict(), "config": {"cache": str(tmp_path / "nocache")}, "epoch": 1}, ckpt)
+    pol = Policy(ckpt, device="cpu")
+    rgb = (np.random.default_rng(0).random((480, 640, 3)) * 255).astype(np.uint8)
+    steer, accel = pol.predict(rgb, speed=8.0, command="left")
+    img = torch.from_numpy(pol.preprocess(rgb)).permute(2, 0, 1).float()[None] / 255
+    with torch.no_grad():
+        ref = net(img, torch.tensor([1]), torch.tensor([0.8]))["control"][0]
+    assert np.isclose(steer, ref[0].item(), atol=1e-5) and np.isclose(accel, ref[1].item(), atol=1e-5)
+    assert pol.preprocess(rgb).shape == (168, 224, 3)
