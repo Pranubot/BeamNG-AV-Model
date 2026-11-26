@@ -105,6 +105,22 @@ def bend_maneuvers(xy: np.ndarray, existing: list[Maneuver], approach_m: float =
     return out
 
 
+PLAN_APPROACH_M, PLAN_EXIT_M = 30.0, 5.0  # windows the route files were written with
+
+
+def with_windows(maneuvers: list[Maneuver], approach_m: float, exit_m: float, length: float) -> list[Maneuver]:
+    # The same maneuvers with a different command window: active approach_m
+    # before the junction cluster to exit_m after it (route files use 30 / 5).
+    out = []
+    for m in maneuvers:
+        # cluster start; a start clamped to 0 in the file hides it, so use the junction
+        first = m.start_m + PLAN_APPROACH_M if m.start_m > 0 else m.junction_m
+        start = max(first - approach_m, 0.0)
+        end = min(m.end_m - PLAN_EXIT_M + exit_m, length)
+        out.append(Maneuver(m.junction_m, start, end, m.command, m.turn_deg, m.kind))
+    return out
+
+
 def command_at(maneuvers: list[Maneuver], progress_m: float) -> tuple[str, float | None]:
     # Active command and signed distance to the next/current junction centre.
     for m in maneuvers:

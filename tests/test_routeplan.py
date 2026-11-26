@@ -153,3 +153,12 @@ def test_bend_maneuvers_skip_bends_already_at_a_junction():
 def test_maneuver_kind_defaults_to_junction_for_old_route_files():
     m = Maneuver(**{"junction_m": 1.0, "start_m": 0.0, "end_m": 2.0, "command": "left", "turn_deg": 90.0})
     assert m.kind == "junction"
+
+
+def test_with_windows_moves_command_start_and_end_but_keeps_the_junction():
+    from avmap.routeplan import with_windows
+    m = Maneuver(junction_m=100.0, start_m=66.0, end_m=109.0, command="left", turn_deg=90.0)  # cluster 96-104
+    (n,) = with_windows([m], approach_m=15.0, exit_m=15.0, length=200.0)
+    assert (n.start_m, n.end_m, n.junction_m, n.command) == (81.0, 119.0, 100.0, "left")
+    (n,) = with_windows([Maneuver(10.0, 0.0, 15.0, "right", -90.0)], 15.0, 15.0, length=20.0)
+    assert n.start_m == 0.0 and n.end_m == 20.0  # clamped to the route

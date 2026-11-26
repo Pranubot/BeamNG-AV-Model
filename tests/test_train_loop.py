@@ -17,6 +17,7 @@ def test_run_training_writes_metrics_and_checkpoints(tmp_path):
     assert (run / "best.pt").exists() and (run / "last.pt").exists()
     lines = (run / "metrics.csv").read_text().strip().splitlines()
     assert len(lines) == 3 and lines[0].startswith("epoch,")
-    assert json.loads((run / "config.json").read_text())["epochs"] == 2
+    conf = json.loads((run / "config.json").read_text())
+    assert conf["epochs"] == 2 and conf["command_windows"] == {"approach_m": 30.0, "exit_m": 5.0}
     assert np.isfinite(summary["best_val"]) and summary["best_epoch"] in (1, 2)
     assert summary["train_frames"] == 11 and summary["val_frames"] == 5  # valid labels only

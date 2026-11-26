@@ -92,3 +92,14 @@ def test_policy_matches_the_model_on_a_preprocessed_frame(tmp_path):
         ref = net(img, torch.tensor([1]), torch.tensor([0.8]))["control"][0]
     assert np.isclose(steer, ref[0].item(), atol=1e-5) and np.isclose(accel, ref[1].item(), atol=1e-5)
     assert pol.preprocess(rgb).shape == (168, 224, 3)
+
+
+def test_policy_uses_the_command_windows_it_was_trained_with(tmp_path):
+    net = DrivingNet(pretrained=False)
+    old = tmp_path / "old.pt"
+    torch.save({"model": net.state_dict(), "config": {"cache": "none"}}, old)
+    assert Policy(old, device="cpu").command_windows == (30.0, 5.0)  # before windows were recorded
+    new = tmp_path / "new.pt"
+    torch.save({"model": net.state_dict(), "config": {"cache": "none",
+                                                       "command_windows": {"approach_m": 15, "exit_m": 15}}}, new)
+    assert Policy(new, device="cpu").command_windows == (15.0, 15.0)

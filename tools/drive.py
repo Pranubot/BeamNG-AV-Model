@@ -34,7 +34,7 @@ from beamng_harness.config import load_config
 from avmap import config as cfg
 from avmap.episode import signed_offset
 from avmap.route import PlannedRoute, RouteTracker
-from avmap.routeplan import CommandSchedule, Maneuver
+from avmap.routeplan import CommandSchedule, Maneuver, with_windows
 from avmap.sim import capture_adhoc
 from avtrain.closedloop import DriveMonitor, controls_from_output
 from avtrain.policy import Policy
@@ -77,7 +77,9 @@ class PolicyDrive:
         self.route_id, self.out = route_id, out
         self.start_m = start_m
         self.start_index = int(round(start_m / self.route.spacing))
-        self.maneuvers = [Maneuver(**m) for m in self.route.raw["maneuvers"]]
+        # the command windows the policy was trained with (avtrain.policy.Policy.command_windows)
+        self.maneuvers = with_windows([Maneuver(**m) for m in self.route.raw["maneuvers"]], *policy.command_windows,
+                                      self.route.length)
         self.cam_cfg = hcfg.rig.cameras[0]
 
     def setup(self) -> None:

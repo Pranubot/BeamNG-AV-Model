@@ -25,6 +25,9 @@ class Policy:
         spec_path = Path(self.config.get("cache", "")) / "spec.json"
         self.image_hw = tuple(json.loads(spec_path.read_text())["image_hw"]) if spec_path.exists() \
             else CacheSpec().image_hw
+        # command windows the policy was trained with (checkpoints before they were recorded: the plan's 30 / 5 m)
+        win = self.config.get("command_windows") or {"approach_m": 30.0, "exit_m": 5.0}
+        self.command_windows = (float(win["approach_m"]), float(win["exit_m"]))
         self.device = device
         self.net = DrivingNet(pretrained=False)
         self.net.load_state_dict(state["model"])

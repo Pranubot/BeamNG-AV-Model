@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +36,7 @@ class TrainConfig:
     pretrained: bool = True
     device: str = "cuda"
     seed: int = 0
+    command_windows: dict | None = None  # filled from the cache's spec.json at training time
 
 
 def _loader(ds, cfg: TrainConfig, sampler=None) -> DataLoader:
@@ -77,6 +78,8 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
     torch.manual_seed(cfg.seed)
     out = Path(cfg.out)
     out.mkdir(parents=True, exist_ok=True)
+    spec = json.loads((Path(cfg.cache) / "spec.json").read_text())
+    cfg = replace(cfg, command_windows=spec.get("command_windows", {"approach_m": 30.0, "exit_m": 5.0}))
     (out / "config.json").write_text(json.dumps(asdict(cfg), indent=1))
     cache = load_cache(Path(cfg.cache))
     train_rows = select_frames(cache.index, "train", cfg.include_start)
