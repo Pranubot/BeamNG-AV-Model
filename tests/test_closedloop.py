@@ -103,3 +103,15 @@ def test_policy_uses_the_command_windows_it_was_trained_with(tmp_path):
     torch.save({"model": net.state_dict(), "config": {"cache": "none",
                                                        "command_windows": {"approach_m": 15, "exit_m": 15}}}, new)
     assert Policy(new, device="cpu").command_windows == (15.0, 15.0)
+
+
+def test_speed_controller_tracks_the_command_speed():
+    from avtrain.closedloop import SpeedController
+    sc = SpeedController(route_speed=8.3)
+    assert sc.target("follow_lane") == 8.3 and sc.target("right") < sc.target("left") < 8.3
+    v, dt = 0.0, 0.1
+    for _ in range(300):  # crude longitudinal model: accel 3 m/s^2 per unit throttle, drag
+        a = sc.accel("follow_lane", v, dt)
+        v = max(v + dt * (3.0 * a - 0.05 * v), 0.0)
+    assert abs(v - 8.3) < 0.5
+    assert sc.accel("follow_lane", 12.0, dt) < 0  # too fast: brake

@@ -99,3 +99,28 @@ class DriveMonitor:
                 "lane_error_p95_m": round(float(np.percentile(err, 95)), 3),
                 "lane_departures": self.departures,
                 "departures_per_km": round(self.departures / max(driven / 1000, 1e-3), 2)}
+
+
+class SpeedController:
+    """Longitudinal control for steering-only evaluation (tools.drive --speed-control).
+
+    The trained policies settle at ~2 m/s in closed loop (speed input plus tiny
+    pull-away throttle labels: the "inertia" problem), which hides how they
+    steer. This PI controller holds the AI driver's typical speed per command
+    instead (stage-1 data at 30 km/h: medians 8.3 / 7.6 left / 5.9 right m/s),
+    while the policy keeps steering.
+    """
+
+    COMMAND_FACTOR = {"follow_lane": 1.0, "straight": 1.0, "left": 0.9, "right": 0.66}
+
+    def __init__(self, route_speed: float, kp: float = 0.25, ki: float = 0.05, i_max: float = 2.0):
+        self.route_speed, self.kp, self.ki, self.i_max = route_speed, kp, ki, i_max
+        self.integral = 0.0
+
+    def target(self, command: str) -> float:
+        return self.route_speed * self.COMMAND_FACTOR.get(command, 1.0)
+
+    def accel(self, command: str, speed: float, dt: float) -> float:
+        err = self.target(command) - speed
+        self.integral = float(np.clip(self.integral + err * dt, -self.i_max, self.i_max))
+        return float(np.clip(self.kp * err + self.ki * self.integral, -1.0, 1.0))

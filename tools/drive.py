@@ -36,7 +36,7 @@ from avmap.episode import signed_offset
 from avmap.route import PlannedRoute, RouteTracker
 from avmap.routeplan import CommandSchedule, Maneuver, with_windows
 from avmap.sim import capture_adhoc
-from avtrain.closedloop import DriveMonitor, controls_from_output
+from avtrain.closedloop import DriveMonitor, SpeedController, controls_from_output
 from avtrain.policy import Policy
 from tools.collect import resolve_routes
 
@@ -57,6 +57,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--start-m", nargs="*", default=["train_09=50"], metavar="ROUTE=M",
                    help="spawn further along these routes (train_09 starts in a dip the car cannot leave)")
     p.add_argument("--save-frames", type=int, default=0, help="keep every Nth camera frame as JPEG (0 = none)")
+    p.add_argument("--speed-control", action="store_true",
+                   help="steering-only test: a PI controller holds the AI's typical speed per command; the "
+                        "policy's accel output is logged but not used")
     p.add_argument("--no-launch-assist", action="store_true",
                    help="no minimum throttle from rest (avtrain.closedloop.controls_from_output)")
     p.add_argument("--device", default="cuda")
@@ -115,6 +118,7 @@ class PolicyDrive:
         tracker.travelled = self.start_index * r.spacing
         schedule = CommandSchedule(self.maneuvers)
         monitor = DriveMonitor(r.length, self.start_m, speed_mps)
+        speed_ctl = SpeedController(speed_mps) if self.args.speed_control else None
         frames_dir = self.out / "frames" / self.route_id
         termination, frame, t_wall0, launch_frames = None, 0, time.monotonic(), 0
         with (self.out / f"{self.route_id}.jsonl").open("w", encoding="utf-8") as fh:
@@ -135,7 +139,9 @@ class PolicyDrive:
                     arr = np.frombuffer(raw, np.uint8)
                     rgb = arr.reshape(h, w, -1)[:, :, :3]
                     steer, accel = self.policy.predict(rgb, speed, command)
-                    ctl = controls_from_output(steer, accel, speed, launch_assist=not self.args.no_launch_assist)
+                    applied = speed_ctl.accel(command, speed, dt) if speed_ctl else accel
+                    ctl = controls_from_output(steer, applied, speed,
+                                               launch_assist=not (self.args.no_launch_assist or speed_ctl))
                     launch = bool(ctl.pop("launch", False))
                     launch_frames += launch
                     self.ego.control(**ctl)
@@ -146,6 +152,7 @@ class PolicyDrive:
                                          "speed": round(speed, 3), "progress_m": round(progress, 2),
                                          "lateral_m": round(lateral, 3), "lane_target_m": round(lane_target, 3),
                                          "command": command, "steer": round(steer, 4), "accel": round(accel, 4),
+                                         "accel_applied": round(applied, 4),
                                          **{k: round(v, 4) for k, v in ctl.items()}, "launch": launch,
                                          "damage": round(damage, 2)})
                                + "\n")
@@ -164,7 +171,8 @@ class PolicyDrive:
                 self.cam.remove()
         summary = {"route_id": self.route_id, "split": r.raw["split"], "termination": termination,
                    "frames": frame, "wall_seconds": round(time.monotonic() - t_wall0, 1),
-                   "start_m": self.start_m, "launch_assist_frames": launch_frames, **monitor.summary()}
+                   "start_m": self.start_m, "launch_assist_frames": launch_frames,
+                   "speed_control": bool(speed_ctl), **monitor.summary()}
         return termination, summary
 
 
