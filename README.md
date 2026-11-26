@@ -172,4 +172,25 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       applied on exactly the labelled frames, closest approach to the road edge 1.7 m (centre),
       telemetry.jsonl complete. Pushes are small: |push| 0.05-0.71 m (median ~0.2 m), steer
       0.019-0.097; 218 valid recovery frames (pilot 5: 490)
+- [x] Full coverage collection `cov1` (40 routes, swerve 0.05-0.15; train_09 via `--start-m 50` in
+      `cov1_retry2`): 29,145 frames, 127 swerves, ~1,600 recovery frames, no collisions
+- [x] Overnight passes `cov2_s35` / `cov2_s25` / `cov2_s30` (speed variation): 88,457 frames, 3 × 39 routes
+      arrived (train_09 stalls at its start); at 35 km/h the AI itself weaves after one swerve and
+      clipped a corner once, so use weaker swerves at that speed
 - [ ] Clean baseline collection with per-episode variation (plan section 12)
+
+### Stage 2: policy training and closed-loop tests
+
+- [x] Pipeline (`avtrain`, `tools/build_train_cache`, `tools/train`): ResNet-18 + speed + one control
+      branch per command, inverse-depth head at 1/4 resolution; cache `v2` = all runs, 132k frames
+- [x] Closed-loop test (`tools/drive`): the policy drives the test routes in BeamNG, no AI driver
+- [x] Fixes from closed-loop tests: turn commands at sharp bends without a graph branch (`bend_maneuvers`,
+      15 routes), pull-away frames in training, command windows 15 m before / 15 m after (`v6`),
+      launch assist and a steering-only speed controller in `tools/drive`
+- [x] Best so far `v6` steering-only (`outputs/drive/v6_test_sc`): 2/12 test routes arrived, 36% mean
+      completion. Lane keeping on straight roads works at 8.3 m/s; every right turn runs wide (peak
+      steering ~0.4 vs the AI's ~0.9): per-frame steering regression flattens the turn
+- [ ] Predict future waypoints (plan section 6) and steer with a path follower
+- [ ] Route width data: some route starts taper to ~4 m on wide roads (test_03/05/08), which also put
+      the AI's training lane next to the centre line there
+- [ ] Longitudinal: models settle at ~2 m/s in closed loop (speed-input inertia)
