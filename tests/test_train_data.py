@@ -1,0 +1,57 @@
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+from avtrain.cache import CacheSpec, FrameCache
+from avtrain.data import COMMANDS, DrivingFrames, recovery_mixture_weights, select_frames, targets
+
+
+def index(n=10, split="train"):
+    return pd.DataFrame({
+        "episode_id": "e", "route_id": "r", "split": split, "frame": range(n),
+        "phase": ["clean"] * (n - 2) + ["recovery", "perturbation"],
+        "label_valid": [True] * (n - 1) + [False],
+        "command": ["follow_lane", "left", "right", "straight", "follow_lane"] * (n // 5),
+        "steering_input": np.linspace(-0.2, 0.2, n), "throttle_input": 0.3, "brake_input": [0.0] * (n - 1) + [0.5],
+        "speed": 9.0,
+    })
+
+
+def fake_cache(n=10, split="train"):
+    imgs = np.full((n, 8, 12, 3), 128, np.uint8)
+    dep = np.zeros((n, 2, 3), np.float16)
+    dep[:, 0] = 0.25
+    return FrameCache(imgs, dep, index(n, split), CacheSpec((8, 12), (2, 3)))
+
+
+def test_targets_are_steering_and_throttle_minus_brake():
+    t = targets(index())
+    assert t.shape == (10, 2)
+    assert np.isclose(t[0, 0], -0.2) and np.isclose(t[0, 1], 0.3) and np.isclose(t[-1, 1], -0.2)
+
+
+def test_select_frames_keeps_valid_labels_of_the_split():
+    df = pd.concat([index(10, "train"), index(5, "val")], ignore_index=True)
+    rows = select_frames(df, "train")
+    assert list(rows) == list(range(9))  # last train frame is a perturbation (invalid)
+    assert len(select_frames(df, "val")) == 4
+
+
+def test_recovery_mixture_weights_give_the_requested_share():
+    phase = pd.Series(["clean"] * 90 + ["recovery"] * 10)
+    w = recovery_mixture_weights(phase, recovery_fraction=0.2)
+    assert np.isclose(w[phase == "recovery"].sum() / w.sum(), 0.2)
+    with pytest.raises(ValueError):
+        recovery_mixture_weights(pd.Series(["clean"] * 5), 0.2)  # no recovery frames to mix in
+    assert np.allclose(recovery_mixture_weights(pd.Series(["clean"] * 5), 0.0), 1.0)
+
+
+def test_driving_frames_returns_tensors_for_the_model():
+    ds = DrivingFrames(fake_cache(), np.arange(9))
+    s = ds[1]
+    assert s["image"].shape == (3, 8, 12) and s["image"].dtype == torch.float32
+    assert np.isclose(float(s["image"].max()), 128 / 255, atol=1e-3)
+    assert s["command"].item() == COMMANDS.index("left")
+    assert s["target"].shape == (2,) and np.isclose(s["speed"].item(), 0.9)
+    assert s["depth"].shape == (2, 3) and s["depth_mask"].tolist() == [[True] * 3, [False] * 3]
