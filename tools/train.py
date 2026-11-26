@@ -28,7 +28,8 @@ def main() -> int:
     defaults = {f.name: f.default for f in fields(TrainConfig)}
     for name in ("epochs", "batch_size", "workers", "seed"):
         p.add_argument("--" + name.replace("_", "-"), type=int, default=defaults[name])
-    for name in ("lr", "weight_decay", "depth_weight", "steer_weight", "accel_weight", "recovery_fraction"):
+    for name in ("lr", "weight_decay", "depth_weight", "steer_weight", "accel_weight", "recovery_fraction",
+                 "command_power"):
         p.add_argument("--" + name.replace("_", "-"), type=float, default=defaults[name])
     p.add_argument("--samples-per-epoch", type=int, default=None)
     p.add_argument("--no-pretrained", action="store_true")
@@ -42,7 +43,8 @@ def main() -> int:
     conf = TrainConfig(cache=str(CACHE_ROOT / a.cache), out=str(out), epochs=a.epochs, batch_size=a.batch_size,
                        lr=a.lr, weight_decay=a.weight_decay, depth_weight=a.depth_weight,
                        steer_weight=a.steer_weight, accel_weight=a.accel_weight,
-                       recovery_fraction=a.recovery_fraction, samples_per_epoch=a.samples_per_epoch,
+                       recovery_fraction=a.recovery_fraction, command_power=a.command_power,
+                       samples_per_epoch=a.samples_per_epoch,
                        workers=a.workers, pretrained=not a.no_pretrained, device=a.device, seed=a.seed)
     summary = run_training(conf, log=lambda m: print(m, flush=True))
     print(f"best epoch {summary['best_epoch']}: val control {summary['best_val']:.4f} -> {out / 'best.pt'}")

@@ -39,6 +39,27 @@ def recovery_mixture_weights(phase: pd.Series, recovery_fraction: float) -> np.n
     return w / w.sum() * len(w)
 
 
+def command_balance_weights(commands: pd.Series, power: float) -> np.ndarray:
+    # Per-sample weights proportional to count(command)^-power: 0 keeps the data
+    # as recorded, 1 draws every command equally often (turns are ~7% each).
+    counts = commands.map(commands.value_counts()).to_numpy(dtype=float)
+    w = counts ** -power
+    return w / w.sum() * len(w)
+
+
+def sampling_weights(rows: pd.DataFrame, recovery_fraction: float, command_power: float) -> np.ndarray:
+    # Command balance within clean and within recovery frames, then the
+    # recovery share set to recovery_fraction (balance must not dilute it).
+    rec = (rows["phase"] == "recovery").to_numpy()
+    w = np.zeros(len(rows))
+    for part in (rec, ~rec):
+        if part.any():
+            w[part] = command_balance_weights(rows["command"][part].reset_index(drop=True), command_power)
+    mix = recovery_mixture_weights(rows["phase"].reset_index(drop=True), recovery_fraction)
+    w *= mix
+    return w / w.sum() * len(w)
+
+
 class DrivingFrames(Dataset):
     """Samples for the rows `rows` of a FrameCache."""
 
@@ -73,8 +94,9 @@ class DrivingFrames(Dataset):
         img = torch.from_numpy(np.array(self.cache.images[r])).permute(2, 0, 1).float() / 255.0
         if self.augment:  # mild photometric jitter; no flips (commands and right-hand traffic are not symmetric)
             # torch RNG: DataLoader seeds it per worker (a numpy Generator would repeat across workers)
-            gain, bias = 0.8 + 0.4 * torch.rand(()), -0.08 + 0.16 * torch.rand(())
-            img = (img * gain + bias).clamp(0, 1)
+            gain, bias = 0.75 + 0.5 * torch.rand(()), -0.1 + 0.2 * torch.rand(())
+            tint = 0.92 + 0.16 * torch.rand(3, 1, 1)  # per-channel colour shift
+            img = (img * gain * tint + bias + 0.02 * torch.randn_like(img)).clamp(0, 1)
         depth = torch.from_numpy(np.array(self.cache.depth[r], dtype=np.float32))
         return {"image": img, "command": torch.tensor(int(self.commands[i])),
                 "speed": torch.tensor(self.speed[i]), "target": torch.from_numpy(self.targets[i]),

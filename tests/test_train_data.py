@@ -47,6 +47,26 @@ def test_recovery_mixture_weights_give_the_requested_share():
     assert np.allclose(recovery_mixture_weights(pd.Series(["clean"] * 5), 0.0), 1.0)
 
 
+def test_command_balance_weights_lift_rare_commands():
+    from avtrain.data import command_balance_weights
+    cmds = pd.Series(["follow_lane"] * 90 + ["left"] * 10)
+    w = command_balance_weights(cmds, power=1.0)       # full balance: each command drawn equally
+    assert np.isclose(w[cmds == "left"].sum(), w[cmds == "follow_lane"].sum())
+    w = command_balance_weights(cmds, power=0.5)       # partial: share 10% -> 25%
+    assert np.isclose(w[cmds == "left"].sum() / w.sum(), 0.25)
+    assert np.allclose(command_balance_weights(cmds, power=0.0), 1.0)
+
+
+def test_sampling_weights_balance_commands_but_keep_the_recovery_share():
+    from avtrain.data import sampling_weights
+    rows = pd.DataFrame({"phase": ["clean"] * 80 + ["recovery"] * 20,
+                         "command": (["follow_lane"] * 70 + ["left"] * 10) + (["follow_lane"] * 15 + ["right"] * 5)})
+    w = sampling_weights(rows, recovery_fraction=0.3, command_power=1.0)
+    assert np.isclose(w[rows["phase"] == "recovery"].sum() / w.sum(), 0.3)
+    clean = rows["phase"] == "clean"
+    assert np.isclose(w[clean & (rows["command"] == "left")].sum(), w[clean & (rows["command"] == "follow_lane")].sum())
+
+
 def test_driving_frames_returns_tensors_for_the_model():
     ds = DrivingFrames(fake_cache(), np.arange(9))
     s = ds[1]

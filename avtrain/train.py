@@ -13,7 +13,7 @@ import torch
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from .cache import load_cache
-from .data import COMMANDS, DrivingFrames, recovery_mixture_weights, select_frames
+from .data import COMMANDS, DrivingFrames, sampling_weights, select_frames
 from .model import DrivingNet, driving_loss
 
 
@@ -29,6 +29,7 @@ class TrainConfig:
     steer_weight: float = 1.0
     accel_weight: float = 0.5
     recovery_fraction: float = 0.2
+    command_power: float = 0.0  # 0 = commands as recorded, 1 = drawn equally (avtrain.data.command_balance_weights)
     samples_per_epoch: int | None = None  # default: the number of training frames
     workers: int = 6
     pretrained: bool = True
@@ -82,8 +83,8 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
         raise ValueError(f"need train and val frames, got {len(train_rows)} / {len(val_rows)}")
     train_ds = DrivingFrames(cache, train_rows, augment=True)
     val_ds = DrivingFrames(cache, val_rows)
-    weights = recovery_mixture_weights(cache.index["phase"].iloc[train_rows].reset_index(drop=True),
-                                       cfg.recovery_fraction)
+    weights = sampling_weights(cache.index.iloc[train_rows].reset_index(drop=True), cfg.recovery_fraction,
+                               cfg.command_power)
     sampler = WeightedRandomSampler(torch.as_tensor(weights, dtype=torch.double),
                                     cfg.samples_per_epoch or len(train_rows), replacement=True,
                                     generator=torch.Generator().manual_seed(cfg.seed))
