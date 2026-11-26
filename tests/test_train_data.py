@@ -47,6 +47,10 @@ def test_select_frames_can_include_the_pull_away_at_the_episode_start():
     assert list(select_frames(df, "train")) == [2, 3, 5, 7, 8, 9]
     # frames 0-1 of a and 0 of b come before the first valid frame; a's frame 4 stays out
     assert list(select_frames(df, "train", include_start=True)) == [0, 1, 2, 3, 5, 6, 7, 8, 9]
+    # an episode that never pulled away (stalled at its start) adds nothing
+    stalled = pd.DataFrame({"episode_id": "s", "split": "train", "frame": range(5), "phase": "clean",
+                            "label_valid": False})
+    assert len(select_frames(pd.concat([df, stalled], ignore_index=True), "train", include_start=True)) == 9
 
 
 def test_recovery_mixture_weights_give_the_requested_share():

@@ -30,7 +30,9 @@ def select_frames(index: pd.DataFrame, split: str, include_start: bool = False) 
     keep = valid.copy()
     if include_start:
         first = index["frame"].where(valid).groupby(index["episode_id"]).transform("min")
-        before = index["frame"] < first.fillna(np.inf)
+        # first is NaN for an episode that never got a valid frame (a stall at the
+        # start, e.g. train_09): it never pulled away, so none of it is a pull-away
+        before = first.notna() & (index["frame"] < first)
         keep = keep | (before & (index["phase"] == "clean"))
     return np.flatnonzero(((index["split"] == split) & keep).to_numpy())
 
