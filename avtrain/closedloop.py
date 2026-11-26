@@ -14,6 +14,7 @@ from avmap.episode import LANE_MARGIN_M, OFF_ROUTE_M
 STOP_SPEED_MPS = 0.5      # below this, braking is done with the parking brake (arcade shifting reverses)
 ARRIVAL_M = 15.0          # as in tools.collect
 LEFT_ROAD_MARGIN_M = 1.0  # car centre this far past the road edge -> off the road
+MIN_HALF_WIDTH_M = 3.0    # route widths taper to ~3 m at some road ends (test_03/05 starts); real lanes don't
 FAIL_HOLD_S = 0.5         # a failure condition must persist this long
 COLLISION_DAMAGE = 50.0   # damage rise per frame that ends the drive
 TIME_FACTOR = 2.5         # time limit: this many times the route time at the target speed
@@ -56,6 +57,7 @@ class DriveMonitor:
         self.t = t
         self.progress = max(self.progress, progress_m)
         self.lane_err.append(abs(lateral - lane_target))
+        half_width = max(half_width, MIN_HALF_WIDTH_M)
         departed = lateral < -LANE_MARGIN_M or lateral > half_width + LANE_MARGIN_M
         self.departures += int(departed and not self.in_departure)
         self.in_departure = departed

@@ -485,5 +485,7 @@
    "fraction": 0.8371,
    "routes": 12
   }
- }
+ },
+ "manifest_version": 2,
+ "bend_rule": "sharp bends without a graph branch get a turn command (avmap.routeplan.bend_maneuvers)"
 }

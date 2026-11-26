@@ -29,6 +29,7 @@ class TrainConfig:
     steer_weight: float = 1.0
     accel_weight: float = 0.5
     recovery_fraction: float = 0.2
+    include_start: bool = False  # also train on each episode's pull-away from rest (avtrain.data.select_frames)
     command_power: float = 0.0  # 0 = commands as recorded, 1 = drawn equally (avtrain.data.command_balance_weights)
     samples_per_epoch: int | None = None  # default: the number of training frames
     workers: int = 6
@@ -78,7 +79,8 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     (out / "config.json").write_text(json.dumps(asdict(cfg), indent=1))
     cache = load_cache(Path(cfg.cache))
-    train_rows, val_rows = select_frames(cache.index, "train"), select_frames(cache.index, "val")
+    train_rows = select_frames(cache.index, "train", cfg.include_start)
+    val_rows = select_frames(cache.index, "val", cfg.include_start)
     if len(train_rows) == 0 or len(val_rows) == 0:
         raise ValueError(f"need train and val frames, got {len(train_rows)} / {len(val_rows)}")
     train_ds = DrivingFrames(cache, train_rows, augment=True)

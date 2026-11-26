@@ -122,3 +122,34 @@ def test_assign_roads_gives_each_road_to_one_split_including_one_way_and_boundar
     got = assign_roads(roads + [ramp], {"train": left, "test": right}, within=fence)
     assert "ramp" not in {r.pid for v in got.values() for r in v}
     assert {r.pid for r in got["test"]} == {"oneway", "straddle"}
+
+
+def angled_path(turn_deg: float, leg: float = 120.0, step: float = 2.0) -> np.ndarray:
+    # Straight east for `leg` m, then straight at turn_deg (CCW+) for `leg` m.
+    a = np.radians(turn_deg)
+    first = np.column_stack([np.arange(0, leg, step), np.zeros(int(leg / step))])
+    second = first[-1] + np.column_stack([np.cos(a), np.sin(a)]) * np.arange(step, leg, step)[:, None]
+    return np.vstack([first, second])
+
+
+def test_bend_maneuvers_mark_sharp_bends_without_a_junction():
+    # coverage routes: the route turns ~85 deg right under the freeway where the
+    # filtered road graph has no branch, so no command was given (tools.drive test_01)
+    from avmap.routeplan import bend_maneuvers
+    xy = angled_path(-85.0)
+    mans = bend_maneuvers(xy, existing=[])
+    assert len(mans) == 1 and mans[0].command == "right" and mans[0].kind == "bend"
+    assert abs(mans[0].junction_m - 118) < 6 and mans[0].start_m < mans[0].junction_m - 25
+    assert bend_maneuvers(angled_path(-20.0), existing=[]) == []  # gentle bends stay follow_lane
+
+
+def test_bend_maneuvers_skip_bends_already_at_a_junction():
+    from avmap.routeplan import bend_maneuvers
+    xy = angled_path(90.0)
+    at_junction = Maneuver(junction_m=119.0, start_m=89.0, end_m=124.0, command="left", turn_deg=90.0)
+    assert bend_maneuvers(xy, existing=[at_junction]) == []
+
+
+def test_maneuver_kind_defaults_to_junction_for_old_route_files():
+    m = Maneuver(**{"junction_m": 1.0, "start_m": 0.0, "end_m": 2.0, "command": "left", "turn_deg": 90.0})
+    assert m.kind == "junction"

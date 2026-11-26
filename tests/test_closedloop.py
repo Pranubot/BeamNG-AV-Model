@@ -44,6 +44,13 @@ def test_monitor_ends_when_the_car_leaves_the_road():
     assert m.summary()["lane_departures"] == 1
 
 
+def test_monitor_uses_a_minimum_road_width():
+    # a tapering route width (1.6 m half-width at a road end) is not a 3.2 m road
+    m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0)
+    outs = [step(m, i * 0.1, lateral=3.4, lane_target=0.8, half_width=1.6) for i in range(10)]
+    assert "left_road" not in outs
+
+
 def test_monitor_ends_on_collision_and_on_a_stall():
     m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0)
     step(m, 0.0)

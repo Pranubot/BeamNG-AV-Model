@@ -4,7 +4,7 @@
  "level": "west_coast_usa",
  "area": "belasco_city",
  "closed": false,
- "manifest_version": 1,
+ "manifest_version": 2,
  "seed": 1,
  "length_m": 584.0,
  "spacing_m": 2.0,
@@ -34,35 +34,40 @@
    "start_m": 19.66,
    "end_m": 54.66,
    "command": "straight",
-   "turn_deg": 0.79
+   "turn_deg": 0.79,
+   "kind": "junction"
   },
   {
    "junction_m": 198.18,
    "start_m": 167.28,
    "end_m": 204.08,
    "command": "right",
-   "turn_deg": -92.77
+   "turn_deg": -92.77,
+   "kind": "junction"
   },
   {
    "junction_m": 303.96,
    "start_m": 272.97,
    "end_m": 309.95,
    "command": "left",
-   "turn_deg": 39.53
+   "turn_deg": 39.53,
+   "kind": "junction"
   },
   {
    "junction_m": 348.76,
    "start_m": 318.76,
    "end_m": 353.76,
    "command": "straight",
-   "turn_deg": -0.05
+   "turn_deg": -0.05,
+   "kind": "junction"
   },
   {
    "junction_m": 500.09,
    "start_m": 470.09,
    "end_m": 505.09,
    "command": "left",
-   "turn_deg": 85.04
+   "turn_deg": 85.04,
+   "kind": "junction"
   }
  ],
  "source": "offline level graph (avmap.routeplan); validate by driving",

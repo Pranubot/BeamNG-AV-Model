@@ -4,7 +4,7 @@
  "level": "west_coast_usa",
  "area": "belasco_city",
  "closed": false,
- "manifest_version": 1,
+ "manifest_version": 2,
  "seed": 1,
  "length_m": 888.0,
  "spacing_m": 2.0,
@@ -35,42 +35,48 @@
    "start_m": 85.98,
    "end_m": 122.94,
    "command": "straight",
-   "turn_deg": 0.13
+   "turn_deg": 0.13,
+   "kind": "junction"
   },
   {
    "junction_m": 307.82,
    "start_m": 277.82,
    "end_m": 312.82,
    "command": "straight",
-   "turn_deg": 0.13
+   "turn_deg": 0.13,
+   "kind": "junction"
   },
   {
    "junction_m": 420.0,
    "start_m": 390.0,
    "end_m": 425.0,
    "command": "straight",
-   "turn_deg": 0.0
+   "turn_deg": 0.0,
+   "kind": "junction"
   },
   {
    "junction_m": 526.26,
    "start_m": 496.26,
    "end_m": 531.26,
    "command": "straight",
-   "turn_deg": -0.0
+   "turn_deg": -0.0,
+   "kind": "junction"
   },
   {
    "junction_m": 632.52,
    "start_m": 602.52,
    "end_m": 637.52,
    "command": "straight",
-   "turn_deg": 0.0
+   "turn_deg": 0.0,
+   "kind": "junction"
   },
   {
    "junction_m": 732.87,
    "start_m": 702.87,
    "end_m": 737.87,
    "command": "right",
-   "turn_deg": -55.26
+   "turn_deg": -55.26,
+   "kind": "junction"
   }
  ],
  "source": "offline level graph (avmap.routeplan); validate by driving",

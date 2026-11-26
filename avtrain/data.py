@@ -20,11 +20,19 @@ def targets(index: pd.DataFrame) -> np.ndarray:
     return np.column_stack([index["steering_input"].to_numpy(), accel]).astype(np.float32)
 
 
-def select_frames(index: pd.DataFrame, split: str) -> np.ndarray:
+def select_frames(index: pd.DataFrame, split: str, include_start: bool = False) -> np.ndarray:
     # Rows usable as training targets: valid label (expert in control; plan
-    # section 7) and in the requested route split.
-    keep = (index["split"] == split) & index["label_valid"].astype(bool)
-    return np.flatnonzero(keep.to_numpy())
+    # section 7) and in the requested route split. include_start adds each
+    # episode's clean frames before its first valid one: the AI pulling away
+    # from rest, excluded only by the episode_start rule (speed < 2 m/s), which a
+    # policy that starts from a standstill has to learn.
+    valid = index["label_valid"].astype(bool)
+    keep = valid.copy()
+    if include_start:
+        first = index["frame"].where(valid).groupby(index["episode_id"]).transform("min")
+        before = index["frame"] < first.fillna(np.inf)
+        keep = keep | (before & (index["phase"] == "clean"))
+    return np.flatnonzero(((index["split"] == split) & keep).to_numpy())
 
 
 def recovery_mixture_weights(phase: pd.Series, recovery_fraction: float) -> np.ndarray:

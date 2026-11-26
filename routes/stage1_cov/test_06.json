@@ -4,7 +4,7 @@
  "level": "west_coast_usa",
  "area": "belasco_city",
  "closed": false,
- "manifest_version": 1,
+ "manifest_version": 2,
  "seed": 1,
  "length_m": 276.0,
  "spacing_m": 2.0,
@@ -30,14 +30,16 @@
    "start_m": 15.37,
    "end_m": 52.37,
    "command": "right",
-   "turn_deg": -80.89
+   "turn_deg": -80.89,
+   "kind": "junction"
   },
   {
    "junction_m": 152.1,
    "start_m": 122.1,
    "end_m": 157.1,
    "command": "left",
-   "turn_deg": 87.9
+   "turn_deg": 87.9,
+   "kind": "junction"
   }
  ],
  "source": "offline level graph (avmap.routeplan); validate by driving",

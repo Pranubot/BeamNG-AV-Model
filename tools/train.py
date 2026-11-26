@@ -33,6 +33,7 @@ def main() -> int:
         p.add_argument("--" + name.replace("_", "-"), type=float, default=defaults[name])
     p.add_argument("--samples-per-epoch", type=int, default=None)
     p.add_argument("--no-pretrained", action="store_true")
+    p.add_argument("--include-start", action="store_true", help="train on the pull-away from rest too")
     p.add_argument("--device", default="cuda")
     a = p.parse_args()
     out = RUN_ROOT / a.run_name
@@ -44,6 +45,7 @@ def main() -> int:
                        lr=a.lr, weight_decay=a.weight_decay, depth_weight=a.depth_weight,
                        steer_weight=a.steer_weight, accel_weight=a.accel_weight,
                        recovery_fraction=a.recovery_fraction, command_power=a.command_power,
+                       include_start=a.include_start,
                        samples_per_epoch=a.samples_per_epoch,
                        workers=a.workers, pretrained=not a.no_pretrained, device=a.device, seed=a.seed)
     summary = run_training(conf, log=lambda m: print(m, flush=True))

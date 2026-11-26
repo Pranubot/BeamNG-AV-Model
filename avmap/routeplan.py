@@ -28,6 +28,7 @@ class Maneuver:
     end_m: float  # command ends (back to follow_lane)
     command: str
     turn_deg: float  # signed heading change across the junction, CCW positive
+    kind: str = "junction"  # "junction": graph branch point; "bend": sharp bend with no branch (bend_maneuvers)
 
     def to_dict(self) -> dict:
         return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in asdict(self).items()}
@@ -75,6 +76,32 @@ def maneuvers_along(xy: np.ndarray, decision_idx: list[int], approach_m: float =
         turn = float(np.degrees((h_out - h_in + np.pi) % (2 * np.pi) - np.pi))
         out.append(Maneuver(junction_m=float((s[a] + s[b]) / 2), start_m=float(max(s[a] - approach_m, 0.0)),
                             end_m=float(min(s[b] + exit_m, s[-1])), command=classify_turn(turn), turn_deg=turn))
+    return out
+
+
+BEND_MERGE_M = 30.0  # a bend this close to a junction maneuver is that junction's turn
+
+
+def bend_maneuvers(xy: np.ndarray, existing: list[Maneuver], approach_m: float = 30.0,
+                   exit_m: float = 5.0) -> list[Maneuver]:
+    # Turns the branch rule misses: where the path's heading changes by more than
+    # TURN_THRESHOLD_DEG across +-HEADING_WINDOW_M but the filtered road graph has
+    # no branch (e.g. an open junction whose other roads fail the public-road
+    # filter). A camera sees a junction there; a "follow_lane" command is wrong.
+    s = arc_length(xy[:, :2])
+    inside = (s >= HEADING_WINDOW_M) & (s <= s[-1] - HEADING_WINDOW_M)  # both heading windows on the path
+    turn = np.array([np.degrees((heading_at(xy, s, at, True) - heading_at(xy, s, at, False) + np.pi)
+                                % (2 * np.pi) - np.pi) if ok else 0.0 for at, ok in zip(s, inside)])
+    sharp = np.flatnonzero(np.abs(turn) > TURN_THRESHOLD_DEG).tolist()
+    out = []
+    for a, b in cluster_indices(sharp, s, gap_m=2 * HEADING_WINDOW_M):
+        peak = a + int(np.argmax(np.abs(turn[a:b + 1])))
+        at = float(s[peak])
+        if any(abs(at - m.junction_m) <= BEND_MERGE_M for m in existing):
+            continue
+        out.append(Maneuver(junction_m=at, start_m=float(max(at - approach_m, 0.0)),
+                            end_m=float(min(at + exit_m, s[-1])), command=classify_turn(float(turn[peak])),
+                            turn_deg=float(turn[peak]), kind="bend"))
     return out
 
 

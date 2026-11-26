@@ -38,6 +38,17 @@ def test_select_frames_keeps_valid_labels_of_the_split():
     assert len(select_frames(df, "val")) == 4
 
 
+def test_select_frames_can_include_the_pull_away_at_the_episode_start():
+    # The policy must learn to drive off from rest (tools.drive: models never left
+    # the start because every frame below 2 m/s was excluded as episode_start).
+    df = pd.DataFrame({"episode_id": ["a"] * 6 + ["b"] * 4, "split": "train", "frame": list(range(6)) + list(range(4)),
+                       "phase": "clean", "label_valid": [False, False, True, True, False, True,
+                                                         False, True, True, True]})
+    assert list(select_frames(df, "train")) == [2, 3, 5, 7, 8, 9]
+    # frames 0-1 of a and 0 of b come before the first valid frame; a's frame 4 stays out
+    assert list(select_frames(df, "train", include_start=True)) == [0, 1, 2, 3, 5, 6, 7, 8, 9]
+
+
 def test_recovery_mixture_weights_give_the_requested_share():
     phase = pd.Series(["clean"] * 90 + ["recovery"] * 10)
     w = recovery_mixture_weights(phase, recovery_fraction=0.2)
