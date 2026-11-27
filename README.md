@@ -1,9 +1,16 @@
 # BeamNG AV Model
 
-Data collection for a vision-based driving model in BeamNG.tech (West Coast USA).
-The current stage is **mapping**: drive a ring around the Belasco city grid,
-record synchronized multi-camera data, and run SLAM offline to check how well it
-reconstructs the area, including its ~85 m of elevation change. 
+A vision-based, route-conditioned driving model for BeamNG.tech (West Coast USA, Belasco city).
+The goal is a model that drives from one waypoint to another in the held-out test area from a
+single forward camera and a route plan. Work so far:
+
+1. **Mapping**: an AI-driven ring around the city grid with synchronized multi-camera, depth
+   and LiDAR recording, reconstructed offline with ORB-SLAM3 (1.0 m ATE over 2.3 km).
+2. **Stage 1 data**: 40 coverage routes with junction commands and recovery swerves; about 132k
+   labelled frames.
+3. **Stage 2 policy**: a ResNet-18 imitation model with command branches and a depth head,
+   evaluated by driving the test routes in closed loop. The current best path model (`p1`)
+   completes 5 of 12 test routes.
 
 The longer-term collection plan is in [beamng_data_collection.md](beamng_data_collection.md).
 
@@ -190,7 +197,38 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
 - [x] Best so far `v6` steering-only (`outputs/drive/v6_test_sc`): 2/12 test routes arrived, 36% mean
       completion. Lane keeping on straight roads works at 8.3 m/s; every right turn runs wide (peak
       steering ~0.4 vs the AI's ~0.9): per-frame steering regression flattens the turn
-- [ ] Predict future waypoints (plan section 6) and steer with a path follower
+- [x] Path prediction (`--target path`, `avtrain/pathing.py`, `tools/build_path_targets`):
+  - **Head:** the model predicts the AI's next 20 m (10 points, vehicle frame) and its speed 1 s ahead,
+    with no speed input. This removes the ~2 m/s inertia.
+  - **Driving:** pure pursuit (8 m look-ahead, steering calibrated at curvature = -0.209 × steer, r = 0.996)
+    plus a PI speed controller.
+  - **Look-ahead:** fitted on 100k true AI paths; 8 m matches the AI's steering best, and shorter
+    look-aheads are worse in turns.
+- [x] **`p1` (`outputs/drive/p1_test`): 5/12 test routes arrived, 61% mean completion, 3.0 km driven,
+      4.6 lane departures/km** (`v6`: 2/12, 36%, 9.1/km). It slows to ~4.5 m/s for turns by itself.
+      Failures:
+  - **Right turns (test_01/04/09):** cut ~5 m inside. It turns ~6 m earlier than the AI and from
+    1.5 m further right.
+  - **test_08:** misses a gentle left bend in the freeway's shadow.
+  - **test_03/05:** at route starts with bad width data, where the monitor is likely too strict.
+- [x] Junction-distance input (`--route-input`; `to_junction_m` from `relabel_commands`, 30/15 m windows):
+      `p2` steers ~25% less before junctions offline, but scored 2/12 and 35% in closed loop. It
+      drifted 4.5 m left on straights with steering ~-0.01.
+- [x] Diagnosis (`p1` and `p2`): path models reproduce only 26-37% of the AI's lateral correction on
+      recovery frames (predicted vs. labelled offset at 8 m). A 0.1 m bias at 8 m becomes a constant
+      ~0.015 steer and metres of drift. `p1` sat 0.7 m right of the lane target and `p2` 0.9 m left,
+      so the bias is run-to-run noise rather than an effect of the input. Contributing causes:
+  - only 5% of frames are recovery;
+  - swerves are mild (~0.2 m correction at 8 m);
+  - the path L1 is dominated by the easy forward coordinate.
+- [ ] Next (`p3`, no new data):
+  - weight lateral path error more in the loss;
+  - recovery share 40%;
+  - 15/15 windows.
+
+  Gate on the offline correction ratio (target ≥ 0.7) before driving.
+- [ ] Then: larger and more frequent swerves; DAgger round (the policy drives, labelled with the route's
+      lane-centre path)
+- [ ] A-to-B trips inside the test area: shortest road-graph route between two points; success rate
 - [ ] Route width data: some route starts taper to ~4 m on wide roads (test_03/05/08), which also put
       the AI's training lane next to the centre line there
-- [ ] Longitudinal: models settle at ~2 m/s in closed loop (speed-input inertia)
