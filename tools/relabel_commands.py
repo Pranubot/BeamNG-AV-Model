@@ -8,7 +8,9 @@ The branch rule gave "follow_lane" through sharp turns where the filtered road
 graph has no branch (avmap.routeplan.bend_maneuvers). Routes keep their points;
 only maneuvers are added, so recorded episodes still line up with them. The cache
 is relabelled from each frame's recorded command_progress_m (the monotonic route
-progress tools.collect used), with the route set from the episode's meta.json;
+progress tools.collect used), with the route set from the episode's meta.json,
+together with to_junction_m, the signed distance to the active/next junction
+(the route input of avtrain.data.junction_feature; NaN = none ahead);
 the previous index is kept as index_v1.parquet. The command windows used are
 stored in spec.json ("command_windows"); avtrain.policy / tools.drive read them,
 so a policy is always driven with the windows it was trained on.
@@ -66,8 +68,10 @@ def episode_commands(ep_dir: Path, approach_m: float = PLAN_APPROACH_M, exit_m: 
                        .read_text(encoding="utf-8"))
     mans = with_windows([Maneuver(**m) for m in route["maneuvers"]], approach_m, exit_m, route["length_m"])
     tel = pd.read_parquet(ep_dir / "telemetry.parquet", columns=["episode_id", "frame", "command_progress_m"])
-    tel["command"] = [command_at(mans, p)[0] for p in tel["command_progress_m"]]
-    return tel[["episode_id", "frame", "command"]]
+    at = [command_at(mans, p) for p in tel["command_progress_m"]]
+    tel["command"] = [c for c, _ in at]
+    tel["to_junction_m"] = np.array([np.nan if d is None else d for _, d in at], dtype=np.float64)
+    return tel[["episode_id", "frame", "command", "to_junction_m"]]
 
 
 def relabel_cache(name: str, approach_m: float = PLAN_APPROACH_M, exit_m: float = PLAN_EXIT_M) -> None:
@@ -78,11 +82,12 @@ def relabel_cache(name: str, approach_m: float = PLAN_APPROACH_M, exit_m: float 
     if not backup.exists():
         shutil.copy(root / "index.parquet", backup)
     new = pd.concat([episode_commands(Path(e), approach_m, exit_m) for e in spec["episodes"]], ignore_index=True)
-    merged = idx.drop(columns="command").merge(new, on=["episode_id", "frame"], how="left", validate="1:1")
+    merged = idx.drop(columns=["command", "to_junction_m"], errors="ignore").merge(
+        new, on=["episode_id", "frame"], how="left", validate="1:1")
     if merged["command"].isna().any() or len(merged) != len(idx):
         raise SystemExit("relabel did not cover every cached frame")
     changed = (merged["command"].to_numpy() != idx["command"].to_numpy())
-    merged = merged[idx.columns]
+    merged = merged[[c for c in idx.columns if c != "to_junction_m"] + ["to_junction_m"]]
     merged.to_parquet(root / "index.parquet")
     spec["command_windows"] = {"approach_m": approach_m, "exit_m": exit_m}
     (root / "spec.json").write_text(json.dumps(spec, indent=1))

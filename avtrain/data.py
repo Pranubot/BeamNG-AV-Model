@@ -11,6 +11,19 @@ from .cache import FrameCache, load_cache
 
 COMMANDS = ("follow_lane", "left", "right", "straight")  # branch order of the model heads
 SPEED_SCALE = 10.0  # m/s -> model input (route speed is ~8.3 m/s)
+JUNCTION_NEAR_M, JUNCTION_FAR_M = -20.0, 60.0  # route input: signed distance to the junction, clipped to this
+JUNCTION_SCALE_M = 20.0
+
+
+def junction_feature(dist_m) -> np.ndarray:
+    # Route input: signed distance (m) to the active or next junction centre
+    # (avmap.routeplan.command_at; negative once past it), clipped and scaled.
+    # No junction ahead (NaN / None) reads as far away. This is what tells a
+    # path model *when* to turn: a command alone can't say if the turn is 5 m
+    # or 15 m ahead, so p1 turned early and cut right turns.
+    d = np.asarray(dist_m, dtype=np.float64)
+    d = np.where(np.isfinite(d), d, JUNCTION_FAR_M)
+    return (np.clip(d, JUNCTION_NEAR_M, JUNCTION_FAR_M) / JUNCTION_SCALE_M).astype(np.float32)
 
 
 def targets(index: pd.DataFrame) -> np.ndarray:
@@ -73,8 +86,10 @@ def sampling_weights(rows: pd.DataFrame, recovery_fraction: float, command_power
 class DrivingFrames(Dataset):
     """Samples for the rows `rows` of a FrameCache."""
 
-    def __init__(self, cache: FrameCache, rows: np.ndarray, augment: bool = False, target: str = "control"):
+    def __init__(self, cache: FrameCache, rows: np.ndarray, augment: bool = False, target: str = "control",
+                 use_route: bool = False):
         # target "control": steering/accel labels; "path": path and target speed (avtrain.pathtargets)
+        # use_route: also return the junction-distance input (index column to_junction_m, tools.relabel_commands)
         self.cache, self.rows, self.augment, self.target = cache, np.asarray(rows), augment, target
         if target == "path" and (cache.paths is None or cache.target_speed is None):
             raise ValueError("cache has no path targets; run tools.build_path_targets")
@@ -84,6 +99,10 @@ class DrivingFrames(Dataset):
         if np.isnan(self.commands.astype(float)).any():
             raise ValueError(f"unknown command in {sorted(set(sub['command']) - set(COMMANDS))}")
         self.speed = (sub["speed"].to_numpy() / SPEED_SCALE).astype(np.float32)
+        if use_route and "to_junction_m" not in sub:
+            raise ValueError("cache index has no to_junction_m; run tools.relabel_commands cache <name>")
+        self.route = junction_feature(sub["to_junction_m"].to_numpy()) if use_route \
+            else np.full(len(self.rows), JUNCTION_FAR_M / JUNCTION_SCALE_M, np.float32)
 
     def __getstate__(self) -> dict:
         # Pickling a memmap copies its whole contents (Windows DataLoader workers
@@ -112,7 +131,7 @@ class DrivingFrames(Dataset):
             img = (img * gain * tint + bias + 0.02 * torch.randn_like(img)).clamp(0, 1)
         depth = torch.from_numpy(np.array(self.cache.depth[r], dtype=np.float32))
         sample = {"image": img, "command": torch.tensor(int(self.commands[i])), "speed": torch.tensor(self.speed[i]),
-                  "depth": depth, "depth_mask": depth > 0}
+                  "route": torch.tensor(self.route[i]), "depth": depth, "depth_mask": depth > 0}
         if self.target == "path":
             sample["path"] = torch.from_numpy(np.array(self.cache.paths[r], dtype=np.float32))
             sample["target_speed"] = torch.tensor(float(self.cache.target_speed[r]))

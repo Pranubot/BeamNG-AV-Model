@@ -140,7 +140,7 @@ class PolicyDrive:
                         raise RuntimeError("camera returned no colour frame")
                     arr = np.frombuffer(raw, np.uint8)
                     rgb = arr.reshape(h, w, -1)[:, :, :3]
-                    decision = self.policy.act(rgb, speed, command, dt)
+                    decision = self.policy.act(rgb, speed, command, dt, to_junction)
                     steer, accel = decision["steer"], decision["accel"]
                     applied = speed_ctl.accel(command, speed, dt) if speed_ctl else accel
                     assist = not (self.args.no_launch_assist or speed_ctl or path_model)

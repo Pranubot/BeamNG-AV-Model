@@ -45,6 +45,7 @@ class TrainConfig:
     target: str = "control"  # "control" or "path"
     use_speed: bool = True   # speed input to the model (path models train without it)
     speed_weight: float = 0.1  # path target: weight of the target-speed L1 (m/s) against the path L1 (m)
+    use_route: bool = False  # junction-distance input (avtrain.data.junction_feature)
 
 
 def _loader(ds, cfg: TrainConfig, sampler=None) -> DataLoader:
@@ -65,7 +66,7 @@ def _rows(cache: FrameCache, split: str, cfg: TrainConfig) -> np.ndarray:
 
 
 def _loss(net: DrivingNet, b: dict, cfg: TrainConfig) -> tuple[torch.Tensor, dict]:
-    out = net(b["image"], b["command"], b["speed"])
+    out = net(b["image"], b["command"], b["speed"], b["route"])
     if cfg.target == "path":
         return path_loss(out, b, cfg.depth_weight, cfg.speed_weight)
     return driving_loss(out, b, cfg.depth_weight, cfg.steer_weight, cfg.accel_weight)
@@ -80,7 +81,7 @@ def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
     per_cmd = np.zeros((len(COMMANDS), 2))  # sum of the main error, count
     for b in loader:
         b = _to(b, cfg.device)
-        out = net(b["image"], b["command"], b["speed"])
+        out = net(b["image"], b["command"], b["speed"], b["route"])
         if cfg.target == "path":
             pt = (out["path"] - b["path"]).norm(dim=2)  # B x K point distances (m)
             e = torch.stack([pt.mean(1), pt[:, -1], (out["speed"] - b["target_speed"]).abs()], 1)
@@ -128,15 +129,16 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
     train_rows, val_rows = _rows(cache, "train", cfg), _rows(cache, "val", cfg)
     if len(train_rows) == 0 or len(val_rows) == 0:
         raise ValueError(f"need train and val frames, got {len(train_rows)} / {len(val_rows)}")
-    train_ds = DrivingFrames(cache, train_rows, augment=True, target=cfg.target)
-    val_ds = DrivingFrames(cache, val_rows, target=cfg.target)
+    train_ds = DrivingFrames(cache, train_rows, augment=True, target=cfg.target, use_route=cfg.use_route)
+    val_ds = DrivingFrames(cache, val_rows, target=cfg.target, use_route=cfg.use_route)
     weights = sampling_weights(cache.index.iloc[train_rows].reset_index(drop=True), cfg.recovery_fraction,
                                cfg.command_power)
     sampler = WeightedRandomSampler(torch.as_tensor(weights, dtype=torch.double),
                                     cfg.samples_per_epoch or len(train_rows), replacement=True,
                                     generator=torch.Generator().manual_seed(cfg.seed))
     train_dl, val_dl = _loader(train_ds, cfg, sampler), _loader(val_ds, cfg)
-    net = DrivingNet(pretrained=cfg.pretrained, head=cfg.target, use_speed=cfg.use_speed).to(cfg.device)
+    net = DrivingNet(pretrained=cfg.pretrained, head=cfg.target, use_speed=cfg.use_speed,
+                     use_route=cfg.use_route).to(cfg.device)
     opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     steps = cfg.epochs * len(train_dl)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg.lr, total_steps=steps, pct_start=0.1)

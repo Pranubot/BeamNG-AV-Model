@@ -6,6 +6,8 @@ command. Two heads:
   * "path": the expert's path over the next 2-20 m (vehicle frame) and its speed
     1 s ahead, driven with pure pursuit (avtrain.pathing); trained without the
     speed input, which made control models settle at ~2 m/s (inertia)
+With use_route, a third input gives the signed distance to the active/next
+junction (avtrain.data.junction_feature), so the model knows when to turn.
 A small decoder predicts inverse depth at 1/4 of the input resolution from the
 same encoder (plan section 8); it is a training signal only.
 """
@@ -33,11 +35,11 @@ def _up(cin: int, cout: int) -> nn.Sequential:
 
 class DrivingNet(nn.Module):
     def __init__(self, pretrained: bool = True, n_commands: int = len(COMMANDS), hidden: int = 256,
-                 head: str = "control", use_speed: bool = True):
+                 head: str = "control", use_speed: bool = True, use_route: bool = False):
         super().__init__()
         if head not in ("control", "path"):
             raise ValueError(f"unknown head {head!r}")
-        self.head, self.use_speed = head, use_speed
+        self.head, self.use_speed, self.use_route = head, use_speed, use_route
         self.n_points = len(PATH_DISTANCES)
         n_out = 2 if head == "control" else 2 * self.n_points + 1
         trunk = resnet18(weights=ResNet18_Weights.IMAGENET1K_V1 if pretrained else None)
@@ -45,20 +47,28 @@ class DrivingNet(nn.Module):
         self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False)
         self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1), persistent=False)
         self.speed_fc = nn.Sequential(nn.Linear(1, 64), nn.ReLU(inplace=True))
-        self.joint = nn.Sequential(nn.Linear(512 + 64, hidden), nn.ReLU(inplace=True), nn.Dropout(0.3))
+        self.route_fc = nn.Sequential(nn.Linear(1, 32), nn.ReLU(inplace=True)) if use_route else None
+        self.joint = nn.Sequential(nn.Linear(512 + 64 + (32 if use_route else 0), hidden), nn.ReLU(inplace=True),
+                                   nn.Dropout(0.3))
         self.branches = nn.ModuleList(
             nn.Sequential(nn.Linear(hidden, hidden), nn.ReLU(inplace=True), nn.Linear(hidden, n_out))
             for _ in range(n_commands))
         self.depth_head = nn.Sequential(_up(512, 256), _up(256, 128), _up(128, 64), nn.Conv2d(64, 1, 3, padding=1))
 
-    def forward(self, image: torch.Tensor, command: torch.Tensor, speed: torch.Tensor | None = None) -> dict:
+    def forward(self, image: torch.Tensor, command: torch.Tensor, speed: torch.Tensor | None = None,
+                route: torch.Tensor | None = None) -> dict:
         feat = self.encoder((image - self.mean) / self.std)
         pooled = feat.mean((2, 3))
         if self.use_speed:
             spd = self.speed_fc(speed.view(-1, 1))
         else:  # same layer shapes either way; the speed path carries nothing
             spd = torch.zeros(len(pooled), 64, device=pooled.device, dtype=pooled.dtype)
-        x = self.joint(torch.cat([pooled, spd], 1))
+        parts = [pooled, spd]
+        if self.use_route:
+            if route is None:
+                raise ValueError("this model needs the route (junction distance) input")
+            parts.append(self.route_fc(route.view(-1, 1).to(pooled.dtype)))
+        x = self.joint(torch.cat(parts, 1))
         every = torch.stack([b(x) for b in self.branches], 1)          # B x commands x n_out
         y = every[torch.arange(len(x), device=x.device), command]
         h, w = image.shape[2] // 4, image.shape[3] // 4

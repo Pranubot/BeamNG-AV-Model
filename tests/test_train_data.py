@@ -102,3 +102,22 @@ def test_driving_frames_can_return_path_targets():
     s = DrivingFrames(c, np.arange(9), target="path")[3]
     assert s["path"].shape == (k, 2) and float(s["path"][-1, 0]) == 20.0
     assert float(s["target_speed"]) == 7.5 and "target" not in s
+
+
+def test_junction_feature_clips_distance_and_treats_no_junction_as_far():
+    from avtrain.data import junction_feature
+    f = junction_feature(np.array([np.nan, 100.0, 60.0, 10.0, 0.0, -5.0, -50.0]))
+    assert f.dtype == np.float32
+    assert np.allclose(f, [3.0, 3.0, 3.0, 0.5, 0.0, -0.25, -1.0])
+
+
+def test_driving_frames_return_the_junction_feature():
+    c = fake_cache()
+    idx = c.index.assign(to_junction_m=[np.nan, 10.0] + [0.0] * 8)
+    s = DrivingFrames(FrameCache(c.images, c.depth, idx, c.spec), np.arange(9), use_route=True)
+    assert np.isclose(s[0]["route"].item(), 3.0) and np.isclose(s[1]["route"].item(), 0.5)
+
+
+def test_driving_frames_need_the_junction_distance_for_a_route_input():
+    with pytest.raises(ValueError, match="to_junction_m"):
+        DrivingFrames(fake_cache(), np.arange(9), use_route=True)

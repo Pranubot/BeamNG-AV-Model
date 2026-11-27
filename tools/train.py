@@ -37,6 +37,8 @@ def main() -> int:
     p.add_argument("--target", choices=("control", "path"), default="control",
                    help="control: steering/accel per frame; path: the next 20 m + speed (tools.build_path_targets)")
     p.add_argument("--no-speed-input", action="store_true", help="the model does not see the current speed")
+    p.add_argument("--route-input", action="store_true",
+                   help="the model also sees the distance to the next junction (index column to_junction_m)")
     p.add_argument("--speed-weight", type=float, default=defaults["speed_weight"])
     p.add_argument("--device", default="cuda")
     a = p.parse_args()
@@ -50,6 +52,7 @@ def main() -> int:
                        steer_weight=a.steer_weight, accel_weight=a.accel_weight,
                        recovery_fraction=a.recovery_fraction, command_power=a.command_power,
                        include_start=a.include_start, target=a.target, use_speed=not a.no_speed_input,
+                       use_route=a.route_input,
                        speed_weight=a.speed_weight,
                        samples_per_epoch=a.samples_per_epoch,
                        workers=a.workers, pretrained=not a.no_pretrained, device=a.device, seed=a.seed)

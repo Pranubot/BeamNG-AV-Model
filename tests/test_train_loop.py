@@ -38,3 +38,24 @@ def test_run_training_in_path_mode_uses_frames_with_a_path(tmp_path):
     assert summary["train_frames"] == 10 and np.isfinite(summary["best_val"])
     header = (tmp_path / "run" / "metrics.csv").read_text().splitlines()[0]
     assert "val_path_l1" in header and "val_speed_mae" in header and "val_steer_mae" not in header
+
+
+def test_run_training_with_a_route_input_reads_the_junction_distance(tmp_path):
+    import pandas as pd
+    import torch
+    from avtrain.pathing import PATH_DISTANCES
+    eps = [make_episode(tmp_path / "in", "ep_a", 12, "train"), make_episode(tmp_path / "in", "ep_b", 6, "val")]
+    build_cache(eps, tmp_path / "cache", CacheSpec((32, 48), (8, 12)), workers=1)
+    paths = np.zeros((18, len(PATH_DISTANCES), 2), np.float32)
+    paths[:, :, 0] = PATH_DISTANCES
+    np.save(tmp_path / "cache" / "paths.npy", paths)
+    np.save(tmp_path / "cache" / "target_speed.npy", np.full(18, 8.0, np.float32))
+    idx = pd.read_parquet(tmp_path / "cache" / "index.parquet")
+    idx.assign(to_junction_m=np.linspace(-10, 50, 18)).to_parquet(tmp_path / "cache" / "index.parquet")
+    cfg = TrainConfig(cache=str(tmp_path / "cache"), out=str(tmp_path / "run"), epochs=1, batch_size=4, workers=0,
+                      pretrained=False, device="cpu", recovery_fraction=0.2, target="path", use_speed=False,
+                      use_route=True)
+    summary = run_training(cfg, log=lambda *a: None)
+    assert np.isfinite(summary["best_val"])
+    state = torch.load(tmp_path / "run" / "best.pt", weights_only=False)
+    assert state["config"]["use_route"] is True

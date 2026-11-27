@@ -90,3 +90,17 @@ def test_path_training_step_reduces_the_loss():
         opt.step()
         losses.append(loss.item())
     assert losses[-1] < 0.5 * losses[0] and set(parts) == {"path", "speed", "depth", "total"}
+
+
+def test_route_input_changes_the_path_only_when_used():
+    b = path_batch()
+    torch.manual_seed(0)
+    net = DrivingNet(pretrained=False, head="path", use_speed=False, use_route=True).eval()
+    with torch.no_grad():
+        near = net(b["image"], b["command"], route=torch.zeros(4))["path"]
+        far = net(b["image"], b["command"], route=torch.full((4,), 3.0))["path"]
+    assert not torch.allclose(near, far)
+    plain = DrivingNet(pretrained=False, head="path", use_speed=False).eval()
+    with torch.no_grad():
+        assert torch.equal(plain(b["image"], b["command"], route=torch.zeros(4))["path"],
+                           plain(b["image"], b["command"], route=torch.full((4,), 3.0))["path"])
