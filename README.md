@@ -6,6 +6,8 @@ single forward camera and a route plan. Work so far:
 
 1. **Mapping**: an AI-driven ring around the city grid with synchronized multi-camera, depth
    and LiDAR recording, reconstructed offline with ORB-SLAM3 (1.0 m ATE over 2.3 km).
+   **[Interactive 3D SLAM map](https://claude.ai/artifact/YGYJvDygCzZMFU8wP5ECUP)**: the ring and
+   street episodes with the 40-route coverage layer (`tools/build_map_viewer`).
 2. **Stage 1 data**: 40 coverage routes with junction commands and recovery swerves; about 132k
    labelled frames.
 3. **Stage 2 policy**: a ResNet-18 imitation model with command branches and a depth head,
@@ -151,7 +153,8 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       ~23 min wall at 0.44x realtime (~0.7 MB/frame)
 - [x] ORB-SLAM3 RGB-D on all 9 pilot-3 episodes (`tools/export_episode_slam`): 100% tracked, ATE
       0.77-1.45 m, drift 0.65-1.05%/100 m; scale 0.990-0.994 on every run (same ~0.8% RGB-D bias as
-      the ring). Combined metro map (ring + streets) via `tools/build_map_viewer`
+      the ring). Combined metro map (ring + streets) via `tools/build_map_viewer`:
+      [interactive viewer](https://claude.ai/artifact/YGYJvDygCzZMFU8wP5ECUP)
 - [x] Coverage route set `routes/stage1_cov` (`plan_routes --coverage 0.95`): 40 routes, 23.5 km, driving
       every public metro street both ways (one-way streets in their legal direction): train 95.4%,
       val 89.9%, test 83.7% of directed street length; no road shared across splits
