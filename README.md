@@ -25,6 +25,7 @@ The longer-term collection plan is in [beamng_data_collection.md](beamng_data_co
 | `routes/` | Planned routes (dense centerline), written by `plan_ring` |
 | `configs/mapping_rig.yaml` | Default sensor rig: forward stereo pair (left eye + depth), 64-beam LiDAR |
 | `configs/mapping_rig_surround.yaml` | Same plus 5 surround cameras (~2x storage and render time) |
+| `avtrain/` | Policy training: frame cache, datasets and sampling, `DrivingNet` (control or path head + depth), path targets and pure pursuit, closed-loop monitor, inference `Policy` |
 | `slam/orbslam3/` | Dockerfile for headless ORB-SLAM3 v1.0 |
 | `tools/` | Command-line scripts (below) |
 | `tests/` | Offline unit tests |
@@ -56,6 +57,14 @@ python -m tools.export_slam                       # -> data/slam/<session>: KITT
 docker build -t avmap/orbslam3 slam/orbslam3      # once, ~20-40 min
 python -m tools.run_orbslam --mode stereo         # or --mode rgbd; ~5 min for the full ring
 python -m tools.eval_slam --mode stereo           # ATE, drift, elevation, loop closures -> eval.json/png
+
+# Stage 2: train a policy and drive it on the test routes
+python -m tools.build_train_cache data/stage1/cov1 data/stage1/cov2_s30 --name v2   # data/train_cache/v2
+python -m tools.relabel_commands cache v2 --approach-m 15 --exit-m 15   # command windows + junction distance
+python -m tools.build_path_targets v2                         # future-path / speed labels
+python -m tools.train --cache v2 --run-name p1 --target path --no-speed-input --include-start \
+    --command-power 0.5 --weight-decay 0.01 --epochs 6        # -> outputs/train/p1
+python -m tools.drive --model p1 --routes test --save-frames 10 --run-name p1_test   # in the simulator
 
 python -m pytest tests
 ```
