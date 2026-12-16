@@ -40,6 +40,8 @@ def main() -> int:
     p.add_argument("--route-input", action="store_true",
                    help="the model also sees the distance to the next junction (index column to_junction_m)")
     p.add_argument("--speed-weight", type=float, default=defaults["speed_weight"])
+    p.add_argument("--lateral-weight", type=float, default=defaults["lateral_weight"],
+                   help="path target: weight of the lateral (y) path error against forward (x)")
     p.add_argument("--device", default="cuda")
     a = p.parse_args()
     out = RUN_ROOT / a.run_name
@@ -53,7 +55,7 @@ def main() -> int:
                        recovery_fraction=a.recovery_fraction, command_power=a.command_power,
                        include_start=a.include_start, target=a.target, use_speed=not a.no_speed_input,
                        use_route=a.route_input,
-                       speed_weight=a.speed_weight,
+                       speed_weight=a.speed_weight, lateral_weight=a.lateral_weight,
                        samples_per_epoch=a.samples_per_epoch,
                        workers=a.workers, pretrained=not a.no_pretrained, device=a.device, seed=a.seed)
     summary = run_training(conf, log=lambda m: print(m, flush=True))

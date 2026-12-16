@@ -20,6 +20,9 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 from .cache import FrameCache, load_cache
 from .data import COMMANDS, DrivingFrames, sampling_weights, select_frames
 from .model import DrivingNet, driving_loss, path_loss
+from .pathing import PATH_DISTANCES
+
+CORRECTION_AT = PATH_DISTANCES.index(8.0)  # path point compared for the correction ratio (pure-pursuit look-ahead)
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class TrainConfig:
     use_speed: bool = True   # speed input to the model (path models train without it)
     speed_weight: float = 0.1  # path target: weight of the target-speed L1 (m/s) against the path L1 (m)
     use_route: bool = False  # junction-distance input (avtrain.data.junction_feature)
+    lateral_weight: float = 1.0  # path target: weight of the lateral (y) path error against forward (x)
 
 
 def _loader(ds, cfg: TrainConfig, sampler=None) -> DataLoader:
@@ -68,7 +72,7 @@ def _rows(cache: FrameCache, split: str, cfg: TrainConfig) -> np.ndarray:
 def _loss(net: DrivingNet, b: dict, cfg: TrainConfig) -> tuple[torch.Tensor, dict]:
     out = net(b["image"], b["command"], b["speed"], b["route"])
     if cfg.target == "path":
-        return path_loss(out, b, cfg.depth_weight, cfg.speed_weight)
+        return path_loss(out, b, cfg.depth_weight, cfg.speed_weight, cfg.lateral_weight)
     return driving_loss(out, b, cfg.depth_weight, cfg.steer_weight, cfg.accel_weight)
 
 
@@ -79,12 +83,17 @@ def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
     n_err = 3 if cfg.target == "path" else 2  # path: mean point L1, final point L1, speed | control: steer, accel
     err, n, depth_sum, depth_n = np.zeros(n_err), 0, 0.0, 0
     per_cmd = np.zeros((len(COMMANDS), 2))  # sum of the main error, count
+    pred_label, label_sq = 0.0, 0.0  # correction ratio sums over recovery frames
     for b in loader:
         b = _to(b, cfg.device)
         out = net(b["image"], b["command"], b["speed"], b["route"])
         if cfg.target == "path":
             pt = (out["path"] - b["path"]).norm(dim=2)  # B x K point distances (m)
             e = torch.stack([pt.mean(1), pt[:, -1], (out["speed"] - b["target_speed"]).abs()], 1)
+            rec = b["recovery"]
+            y_pred, y_label = out["path"][rec, CORRECTION_AT, 1], b["path"][rec, CORRECTION_AT, 1]
+            pred_label += float((y_pred * y_label).sum())
+            label_sq += float((y_label ** 2).sum())
         else:
             e = (out["control"] - b["target"]).abs()
         err += e.sum(0).cpu().numpy()
@@ -99,6 +108,12 @@ def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
     res = {"val_depth_l1": depth_sum / max(depth_n, 1)}
     if cfg.target == "path":
         res.update(val_path_l1=mae[0], val_path_end_l1=mae[1], val_speed_mae=mae[2])
+        # How much of the expert's lateral correction the model reproduces on recovery
+        # frames: least-squares slope of predicted vs labelled y at 8 m, through the
+        # origin (1 = all of it, 0 = drives straight on). README gate for p3: >= 0.7.
+        # ponytail: the label's y also holds road curvature, so bends count as
+        # "correction" too; subtract the clean-path y at the same spot if that skews it.
+        res["val_correction_ratio"] = pred_label / label_sq if label_sq > 0 else float("nan")
         res["val_score"] = mae[0] + cfg.speed_weight * mae[2]
         main = "val_path_l1"
     else:
@@ -112,7 +127,8 @@ def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
 
 def _epoch_line(epoch: int, row: dict, cfg: TrainConfig) -> str:
     if cfg.target == "path":
-        val = f"val path {row['val_path_l1']:.3f} m (end {row['val_path_end_l1']:.2f}) speed {row['val_speed_mae']:.2f}"
+        val = (f"val path {row['val_path_l1']:.3f} m (end {row['val_path_end_l1']:.2f}) "
+               f"speed {row['val_speed_mae']:.2f} correction {row['val_correction_ratio']:.2f}")
     else:
         val = f"val steer {row['val_steer_mae']:.4f} accel {row['val_accel_mae']:.4f}"
     return f"epoch {epoch:3d}  train {row['train_total']:.4f}  {val} depth {row['val_depth_l1']:.4f}  {row['seconds']:.0f}s"

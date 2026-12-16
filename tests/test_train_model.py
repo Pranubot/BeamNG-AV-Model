@@ -104,3 +104,14 @@ def test_route_input_changes_the_path_only_when_used():
     with torch.no_grad():
         assert torch.equal(plain(b["image"], b["command"], route=torch.zeros(4))["path"],
                            plain(b["image"], b["command"], route=torch.full((4,), 3.0))["path"])
+
+
+def test_lateral_weight_scales_only_the_sideways_path_error():
+    from avtrain.model import path_loss
+    b = path_batch()
+    off_x, off_y = {"path": b["path"] + torch.tensor([1.0, 0.0])}, {"path": b["path"] + torch.tensor([0.0, 1.0])}
+    for out in (off_x, off_y):
+        out.update(speed=b["target_speed"], depth=b["depth"])
+    loss = lambda out, w: path_loss(out, b, depth_weight=0, lateral_weight=w)[0].item()
+    assert loss(off_x, 1.0) == loss(off_y, 1.0) == 0.5   # default: x and y count the same (mean over both)
+    assert loss(off_x, 4.0) == 0.5 and loss(off_y, 4.0) == 2.0

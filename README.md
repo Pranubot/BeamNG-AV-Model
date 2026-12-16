@@ -35,6 +35,8 @@ The longer-term collection plan is in [beamng_data_collection.md](beamng_data_co
 Requires BeamNG.tech 0.40 + `beamngpy` 1.37 (protocol v1.27; 0.38/1.35 can't connect to 0.40), and
 [beamng-sensor-harness](https://github.com/Pranubot/BeamNG-Experimentation)
 installed (`pip install -e`). Paths are set in `avmap/config.py` (or the `BNG_HOME` env var).
+`pip install -r requirements.txt` installs everything, including both of those; the offline tests
+need no simulator.
 
 ```bash
 # Offline (no simulator): inspect the area, plan the ring
@@ -238,7 +240,15 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
   - recovery share 40%;
   - 15/15 windows.
 
-  Gate on the offline correction ratio (target ≥ 0.7) before driving.
+  Gate on the offline correction ratio (target ≥ 0.7) before driving. Training now reports it every epoch
+  (`val_correction_ratio` in `metrics.csv`, "correction" in the log), and `--lateral-weight` sets the loss
+  weight:
+
+  ```bash
+  python -m tools.relabel_commands cache v2 --approach-m 15 --exit-m 15
+  python -m tools.train --cache v2 --run-name p3 --target path --no-speed-input --include-start \
+      --command-power 0.5 --weight-decay 0.01 --epochs 6 --recovery-fraction 0.4 --lateral-weight 4
+  ```
 - [ ] Then: larger and more frequent swerves; DAgger round (the policy drives, labelled with the route's
       lane-centre path)
 - [ ] A-to-B trips inside the test area: shortest road-graph route between two points; success rate

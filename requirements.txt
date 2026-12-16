@@ -1,0 +1,15 @@
+# Python 3.10+. Install with: pip install -r requirements.txt
+# The simulator itself (BeamNG.tech 0.40) is separate; the offline tests run without it.
+beamngpy==1.37.*        # must match BeamNG.tech 0.40 (protocol v1.27); 1.35 can't connect
+beamng-sensor-harness @ git+https://github.com/Pranubot/BeamNG-Experimentation
+numpy
+pandas
+pyarrow                 # telemetry and cache Parquet files
+scipy
+networkx
+matplotlib
+Pillow
+opencv-python
+torch
+torchvision
+pytest
