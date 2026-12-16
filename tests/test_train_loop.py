@@ -37,7 +37,8 @@ def test_run_training_in_path_mode_uses_frames_with_a_path(tmp_path):
     summary = run_training(cfg, log=lambda *a: None)
     assert summary["train_frames"] == 10 and np.isfinite(summary["best_val"])
     header = (tmp_path / "run" / "metrics.csv").read_text().splitlines()[0]
-    assert "val_path_l1" in header and "val_speed_mae" in header and "val_steer_mae" not in header
+    assert "val_path_l1" in header and "val_speed_mae" in header and "val_correction_ratio" in header \
+        and "val_steer_mae" not in header
 
 
 def test_run_training_with_a_route_input_reads_the_junction_distance(tmp_path):
@@ -59,3 +60,26 @@ def test_run_training_with_a_route_input_reads_the_junction_distance(tmp_path):
     assert np.isfinite(summary["best_val"])
     state = torch.load(tmp_path / "run" / "best.pt", weights_only=False)
     assert state["config"]["use_route"] is True
+
+
+def test_correction_ratio_compares_lateral_offsets_on_recovery_frames_only():
+    import torch
+    from avtrain.pathing import PATH_DISTANCES
+    from avtrain.train import CORRECTION_AT, evaluate
+
+    k = len(PATH_DISTANCES)
+    label = torch.zeros(3, k, 2)
+    label[:, :, 0] = torch.tensor(PATH_DISTANCES)
+    label[:, CORRECTION_AT, 1] = torch.tensor([1.0, -2.0, 5.0])  # last frame is clean, so it must not count
+
+    class HalfCorrection(torch.nn.Module):  # reproduces half of every lateral offset
+        def forward(self, image, command, speed, route):
+            return {"path": label * torch.tensor([1.0, 0.5]), "speed": torch.zeros(3), "depth": torch.zeros(3, 2, 2)}
+
+    b = {"image": torch.zeros(3, 3, 8, 8), "command": torch.zeros(3, dtype=torch.long), "speed": torch.zeros(3),
+         "route": torch.zeros(3), "depth": torch.zeros(3, 2, 2), "depth_mask": torch.ones(3, 2, 2, dtype=torch.bool),
+         "path": label, "target_speed": torch.zeros(3), "recovery": torch.tensor([True, True, False])}
+    cfg = TrainConfig(cache="", out="", device="cpu", target="path")
+    assert abs(evaluate(HalfCorrection(), [b], cfg)["val_correction_ratio"] - 0.5) < 1e-6
+    b["recovery"][:] = False
+    assert np.isnan(evaluate(HalfCorrection(), [b], cfg)["val_correction_ratio"])  # no recovery frames: undefined

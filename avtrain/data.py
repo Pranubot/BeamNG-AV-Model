@@ -99,6 +99,7 @@ class DrivingFrames(Dataset):
         if np.isnan(self.commands.astype(float)).any():
             raise ValueError(f"unknown command in {sorted(set(sub['command']) - set(COMMANDS))}")
         self.speed = (sub["speed"].to_numpy() / SPEED_SCALE).astype(np.float32)
+        self.recovery = (sub["phase"] == "recovery").to_numpy()  # for the correction ratio (avtrain.train.evaluate)
         if use_route and "to_junction_m" not in sub:
             raise ValueError("cache index has no to_junction_m; run tools.relabel_commands cache <name>")
         self.route = junction_feature(sub["to_junction_m"].to_numpy()) if use_route \
@@ -131,7 +132,8 @@ class DrivingFrames(Dataset):
             img = (img * gain * tint + bias + 0.02 * torch.randn_like(img)).clamp(0, 1)
         depth = torch.from_numpy(np.array(self.cache.depth[r], dtype=np.float32))
         sample = {"image": img, "command": torch.tensor(int(self.commands[i])), "speed": torch.tensor(self.speed[i]),
-                  "route": torch.tensor(self.route[i]), "depth": depth, "depth_mask": depth > 0}
+                  "route": torch.tensor(self.route[i]), "depth": depth, "depth_mask": depth > 0,
+                  "recovery": torch.tensor(bool(self.recovery[i]))}
         if self.target == "path":
             sample["path"] = torch.from_numpy(np.array(self.cache.paths[r], dtype=np.float32))
             sample["target_speed"] = torch.tensor(float(self.cache.target_speed[r]))

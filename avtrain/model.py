@@ -99,11 +99,15 @@ def _depth_term(out: dict, batch: dict) -> torch.Tensor:
     return (out["depth"] - batch["depth"]).abs()[mask].mean() if mask.any() else out["depth"].sum() * 0
 
 
-def path_loss(out: dict, batch: dict, depth_weight: float = 0.5, speed_weight: float = 0.1
-              ) -> tuple[torch.Tensor, dict]:
+def path_loss(out: dict, batch: dict, depth_weight: float = 0.5, speed_weight: float = 0.1,
+              lateral_weight: float = 1.0) -> tuple[torch.Tensor, dict]:
     # Mean L1 over path points (m) + speed_weight x L1 on the target speed (m/s)
     # + depth_weight x masked L1 on inverse depth.
-    path = (out["path"] - batch["path"]).abs().mean()
+    # lateral_weight scales the y (left) error against x (forward): the forward
+    # coordinate is easy and dominated the plain L1, while the small lateral
+    # corrections are what the path models under-reproduced (README, p1/p2 diagnosis).
+    xy_weight = out["path"].new_tensor([1.0, lateral_weight])
+    path = ((out["path"] - batch["path"]).abs() * xy_weight).mean()
     speed = F.l1_loss(out["speed"], batch["target_speed"])
     depth = _depth_term(out, batch)
     total = path + speed_weight * speed + (depth_weight * depth if depth_weight > 0 else 0)
