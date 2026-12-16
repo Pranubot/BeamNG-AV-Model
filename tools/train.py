@@ -29,7 +29,7 @@ def main() -> int:
     for name in ("epochs", "batch_size", "workers", "seed"):
         p.add_argument("--" + name.replace("_", "-"), type=int, default=defaults[name])
     for name in ("lr", "weight_decay", "depth_weight", "steer_weight", "accel_weight", "recovery_fraction",
-                 "command_power"):
+                 "command_power", "synth_fraction", "synth_shift_m", "synth_yaw_deg"):
         p.add_argument("--" + name.replace("_", "-"), type=float, default=defaults[name])
     p.add_argument("--samples-per-epoch", type=int, default=None)
     p.add_argument("--no-pretrained", action="store_true")
@@ -56,6 +56,7 @@ def main() -> int:
                        include_start=a.include_start, target=a.target, use_speed=not a.no_speed_input,
                        use_route=a.route_input,
                        speed_weight=a.speed_weight, lateral_weight=a.lateral_weight,
+                       synth_fraction=a.synth_fraction, synth_shift_m=a.synth_shift_m, synth_yaw_deg=a.synth_yaw_deg,
                        samples_per_epoch=a.samples_per_epoch,
                        workers=a.workers, pretrained=not a.no_pretrained, device=a.device, seed=a.seed)
     summary = run_training(conf, log=lambda m: print(m, flush=True))

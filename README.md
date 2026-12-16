@@ -249,6 +249,12 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
   python -m tools.train --cache v2 --run-name p3 --target path --no-speed-input --include-start \
       --command-power 0.5 --weight-decay 0.01 --epochs 6 --recovery-fraction 0.4 --lateral-weight 4
   ```
+- [ ] Synthetic recovery views (`avtrain/synth.py`, offline, no new data): re-render a cached frame from
+      its depth as if the car were shifted up to ±`--synth-shift-m` (1.0) sideways and yawed up to
+      ±`--synth-yaw-deg` (5), and move the path label so it rejoins the expert's line over 12 m.
+      `--synth-fraction 0.3` re-renders 30% of training frames (validation never). Tested on a synthetic
+      ground plane only: look at real frames first with `python -m tools.preview_synth v2` (original vs
+      shifted/yawed views with their path labels, hole-filled areas hatched). Untested in closed loop
 - [ ] Then: larger and more frequent swerves; DAgger round (the policy drives, labelled with the route's
       lane-centre path)
 - [ ] A-to-B trips inside the test area: shortest road-graph route between two points; success rate

@@ -50,6 +50,9 @@ class TrainConfig:
     speed_weight: float = 0.1  # path target: weight of the target-speed L1 (m/s) against the path L1 (m)
     use_route: bool = False  # junction-distance input (avtrain.data.junction_feature)
     lateral_weight: float = 1.0  # path target: weight of the lateral (y) path error against forward (x)
+    synth_fraction: float = 0.0  # path target: share of training frames re-rendered off-centre (avtrain.synth)
+    synth_shift_m: float = 1.0   # synthetic views: sideways shift drawn from +-this
+    synth_yaw_deg: float = 5.0   # synthetic views: yaw drawn from +-this
 
 
 def _loader(ds, cfg: TrainConfig, sampler=None) -> DataLoader:
@@ -145,7 +148,8 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
     train_rows, val_rows = _rows(cache, "train", cfg), _rows(cache, "val", cfg)
     if len(train_rows) == 0 or len(val_rows) == 0:
         raise ValueError(f"need train and val frames, got {len(train_rows)} / {len(val_rows)}")
-    train_ds = DrivingFrames(cache, train_rows, augment=True, target=cfg.target, use_route=cfg.use_route)
+    train_ds = DrivingFrames(cache, train_rows, augment=True, target=cfg.target, use_route=cfg.use_route,
+                             synth=(cfg.synth_fraction, cfg.synth_shift_m, cfg.synth_yaw_deg))
     val_ds = DrivingFrames(cache, val_rows, target=cfg.target, use_route=cfg.use_route)
     weights = sampling_weights(cache.index.iloc[train_rows].reset_index(drop=True), cfg.recovery_fraction,
                                cfg.command_power)
