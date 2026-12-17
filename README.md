@@ -68,6 +68,7 @@ python -m tools.train --cache v2 --run-name p1 --target path --no-speed-input --
     --command-power 0.5 --weight-decay 0.01 --epochs 6        # -> outputs/train/p1
 python -m tools.drive --model p1 --routes test --save-frames 10 --run-name p1_test   # in the simulator
 python -m tools.maneuvers p1_test                             # per-maneuver scores (turns completed, lane error)
+python -m tools.compare p1_s0,p1_s1 p3_s0,p3_s1                # settings across seeds: real or noise?
 
 python -m pytest tests
 ```

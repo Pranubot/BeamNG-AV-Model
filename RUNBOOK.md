@@ -98,7 +98,14 @@ each failure happened), side by side:
 python -m tools.maneuvers base_test p3_test
 ```
 
-Runs vary by chance, so drive a promising model twice before trusting a difference.
+Runs vary by chance. Before trusting a difference, train each setting with 2-3 seeds (`--seed 1`,
+`--seed 2`, run names ending `_s0`, `_s1`, ...) and compare them: `clear` means the seed ranges
+don't overlap, `noise` means they do.
+
+```powershell
+python -m tools.compare base_s0,base_s1 p3_s0,p3_s1
+python -m tools.compare base_s0_test,base_s1_test p3_s0_test,p3_s1_test
+```
 
 ## If something goes wrong
 
