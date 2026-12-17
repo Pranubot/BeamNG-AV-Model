@@ -86,11 +86,18 @@ Out of GPU memory (RTX 2060 = 6 GB)? Add `--batch-size 64`.
 ## 6. Drive the test routes in the simulator
 
 ```powershell
-python -m tools.drive --model base --routes test --save-frames 10
-python -m tools.drive --model p3 --routes test --save-frames 10
+python -m tools.drive --model base --routes test --save-frames 10 --run-name base_test
+python -m tools.drive --model p3 --routes test --save-frames 10 --run-name p3_test
 ```
 
 Results go to `outputs/drive/<run>/`: routes arrived, mean completion, lane departures per km.
+Then break the results down by maneuver (right turns completed, lane error per command, where
+each failure happened), side by side:
+
+```powershell
+python -m tools.maneuvers base_test p3_test
+```
+
 Runs vary by chance, so drive a promising model twice before trusting a difference.
 
 ## If something goes wrong
