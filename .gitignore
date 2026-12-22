@@ -24,3 +24,9 @@ data/slam/
 *.bin
 *.b64.txt
 *.mp4
+
+# Local virtualenv
+.venv/
+
+# BeamNG license key: never commit
+*.key

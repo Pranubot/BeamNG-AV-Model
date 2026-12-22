@@ -198,9 +198,14 @@ class LevelArchive:
         return out
 
     def zones_named(self, *names: str) -> list[Zone]:
-        wanted = {n.lower() for n in names}
-        found = [z for z in self.zones if z.name.lower() in wanted]
-        missing = wanted - {z.name.lower() for z in found}
+        # Some builds name zones by display name ("Downtown Belasco"), others by
+        # localization key ("levels.west_coast_usa.zones.downtown_belasco").
+        def key(n: str) -> str:
+            return n.rsplit(".", 1)[-1].strip().lower().replace(" ", "_")
+
+        wanted = {key(n) for n in names}
+        found = [z for z in self.zones if key(z.name) in wanted]
+        missing = wanted - {key(z.name) for z in found}
         if missing:
             raise KeyError(f"no zone named {sorted(missing)} in {self.level}")
         return found
