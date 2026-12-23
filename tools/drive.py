@@ -158,7 +158,7 @@ class PolicyDrive:
                     launch_frames += launch
                     self.ego.control(**ctl)
                     t = frame * dt
-                    termination = monitor.update(t, progress, lateral, lane_target, r.points[tracker.index, 3] / 2,
+                    termination = monitor.update(t, progress, lateral, lane_target, float(r.right_edge[tracker.index]),
                                                  damage, speed)
                     fh.write(json.dumps({"frame": frame, "t": round(t, 2), "pos": [round(v, 3) for v in st["pos"]],
                                          "speed": round(speed, 3), "progress_m": round(progress, 2),

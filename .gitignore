@@ -30,3 +30,6 @@ data/slam/
 
 # BeamNG license key: never commit
 *.key
+
+# Personal Claude Code settings
+.claude/settings.local.json
