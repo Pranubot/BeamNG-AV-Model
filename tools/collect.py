@@ -167,6 +167,11 @@ class Episode:
         )
         self.bng.control.step(int(round(self.args.settle * hc.capture.steps_per_second)), wait=True)
         self.step = int(round(self.args.settle * hc.capture.steps_per_second))
+        self.engage()
+
+    def engage(self) -> None:
+        # Hand the car to its driver (tools.dagger_collect puts a policy here instead).
+        hc, r = self.hcfg, self.route
         self.ai = start_path_driver(self.bng, self.ego, r, self.start_index, r.length - self.start_m,
                                     hc.capture.steps_per_second,
                                     self.speed_kph, self.args.aggression, self.args.lane_fraction)

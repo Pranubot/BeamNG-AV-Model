@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 import torch
 from torch.utils.data import Dataset
 
 from .cache import FrameCache, load_cache
+from .synth import shifted_path, shifted_view
 
 COMMANDS = ("follow_lane", "left", "right", "straight")  # branch order of the model heads
 SPEED_SCALE = 10.0  # m/s -> model input (route speed is ~8.3 m/s)
@@ -87,10 +90,15 @@ class DrivingFrames(Dataset):
     """Samples for the rows `rows` of a FrameCache."""
 
     def __init__(self, cache: FrameCache, rows: np.ndarray, augment: bool = False, target: str = "control",
-                 use_route: bool = False):
+                 use_route: bool = False, synth: tuple[float, float, float] = (0.0, 0.0, 0.0)):
         # target "control": steering/accel labels; "path": path and target speed (avtrain.pathtargets)
         # use_route: also return the junction-distance input (index column to_junction_m, tools.relabel_commands)
+        # synth: (fraction, max shift m, max yaw deg) of synthetic off-centre views (avtrain.synth;
+        # path target with augment only)
         self.cache, self.rows, self.augment, self.target = cache, np.asarray(rows), augment, target
+        self.synth = synth
+        if synth[0] > 0 and not (augment and target == "path"):
+            raise ValueError("synthetic views need target='path' and augment=True (training set only)")
         if target == "path" and (cache.paths is None or cache.target_speed is None):
             raise ValueError("cache has no path targets; run tools.build_path_targets")
         sub = cache.index.iloc[self.rows]
@@ -124,18 +132,28 @@ class DrivingFrames(Dataset):
 
     def __getitem__(self, i: int) -> dict:
         r = int(self.rows[i])
-        img = torch.from_numpy(np.array(self.cache.images[r])).permute(2, 0, 1).float() / 255.0
+        rgb = np.array(self.cache.images[r])
+        depth = torch.from_numpy(np.array(self.cache.depth[r], dtype=np.float32))
+        depth_mask = depth > 0
+        path = np.array(self.cache.paths[r], dtype=np.float32) if self.target == "path" else None
+        fraction, max_shift, max_yaw_deg = self.synth
+        if fraction > 0 and torch.rand(()) < fraction:  # torch RNG, see the jitter note below
+            shift = float(max_shift * (2 * torch.rand(()) - 1))
+            yaw = math.radians(float(max_yaw_deg * (2 * torch.rand(()) - 1)))
+            rgb = shifted_view(rgb, self.cache.depth[r], shift, yaw)[0]
+            path = shifted_path(path, shift, yaw)
+            depth_mask = torch.zeros_like(depth_mask)  # the depth target is for the original view
+        img = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
         if self.augment:  # mild photometric jitter; no flips (commands and right-hand traffic are not symmetric)
             # torch RNG: DataLoader seeds it per worker (a numpy Generator would repeat across workers)
             gain, bias = 0.75 + 0.5 * torch.rand(()), -0.1 + 0.2 * torch.rand(())
             tint = 0.92 + 0.16 * torch.rand(3, 1, 1)  # per-channel colour shift
             img = (img * gain * tint + bias + 0.02 * torch.randn_like(img)).clamp(0, 1)
-        depth = torch.from_numpy(np.array(self.cache.depth[r], dtype=np.float32))
         sample = {"image": img, "command": torch.tensor(int(self.commands[i])), "speed": torch.tensor(self.speed[i]),
-                  "route": torch.tensor(self.route[i]), "depth": depth, "depth_mask": depth > 0,
+                  "route": torch.tensor(self.route[i]), "depth": depth, "depth_mask": depth_mask,
                   "recovery": torch.tensor(bool(self.recovery[i]))}
         if self.target == "path":
-            sample["path"] = torch.from_numpy(np.array(self.cache.paths[r], dtype=np.float32))
+            sample["path"] = torch.from_numpy(path)
             sample["target_speed"] = torch.tensor(float(self.cache.target_speed[r]))
         else:
             sample["target"] = torch.from_numpy(self.targets[i])

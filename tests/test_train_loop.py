@@ -83,3 +83,31 @@ def test_correction_ratio_compares_lateral_offsets_on_recovery_frames_only():
     assert abs(evaluate(HalfCorrection(), [b], cfg)["val_correction_ratio"] - 0.5) < 1e-6
     b["recovery"][:] = False
     assert np.isnan(evaluate(HalfCorrection(), [b], cfg)["val_correction_ratio"])  # no recovery frames: undefined
+
+
+def test_synthetic_views_move_the_label_and_train_end_to_end(tmp_path):
+    import pytest
+    import torch
+    from avtrain.cache import load_cache
+    from avtrain.data import DrivingFrames
+    from avtrain.pathing import PATH_DISTANCES
+
+    eps = [make_episode(tmp_path / "in", "ep_a", 12, "train"), make_episode(tmp_path / "in", "ep_b", 6, "val")]
+    build_cache(eps, tmp_path / "cache", CacheSpec((32, 48), (8, 12)), workers=1)
+    paths = np.zeros((18, len(PATH_DISTANCES), 2), np.float32)
+    paths[:, :, 0] = PATH_DISTANCES
+    np.save(tmp_path / "cache" / "paths.npy", paths)
+    np.save(tmp_path / "cache" / "target_speed.npy", np.full(18, 8.0, np.float32))
+
+    cache = load_cache(tmp_path / "cache")
+    torch.manual_seed(0)
+    ds = DrivingFrames(cache, np.arange(4), augment=True, target="path", synth=(1.0, 1.0, 0.0))
+    samples = [ds[i] for i in range(4)]
+    assert all(s["path"][-1, 1] != 0 and not s["depth_mask"].any() for s in samples)  # every frame moved
+    with pytest.raises(ValueError):  # never on validation frames
+        DrivingFrames(cache, np.arange(4), target="path", synth=(0.5, 1.0, 5.0))
+
+    cfg = TrainConfig(cache=str(tmp_path / "cache"), out=str(tmp_path / "run"), epochs=1, batch_size=4, workers=0,
+                      pretrained=False, device="cpu", recovery_fraction=0.2, target="path", use_speed=False,
+                      synth_fraction=0.5)
+    assert np.isfinite(run_training(cfg, log=lambda *a: None)["best_val"])

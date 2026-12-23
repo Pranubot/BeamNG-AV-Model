@@ -70,6 +70,8 @@ python -m tools.drive --model p1 --routes test --save-frames 10 --run-name p1_te
 #   live minimap window (route, junction commands, car + trail) by default; --no-map to hide it.
 #   --view adds a driver's view: camera, the model's planned path, nearby solid surfaces (red = close).
 #   --route-line also draws the route on the road in the sim: demo only, the policy's camera sees it
+python -m tools.maneuvers p1_test                             # per-maneuver scores (turns completed, lane error)
+python -m tools.compare p1_s0,p1_s1 p3_s0,p3_s1                # settings across seeds: real or noise?
 
 python -m pytest tests
 ```
@@ -252,8 +254,19 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
   python -m tools.train --cache v2 --run-name p3 --target path --no-speed-input --include-start \
       --command-power 0.5 --weight-decay 0.01 --epochs 6 --recovery-fraction 0.4 --lateral-weight 4
   ```
-- [ ] Then: larger and more frequent swerves; DAgger round (the policy drives, labelled with the route's
-      lane-centre path)
+- [ ] Synthetic recovery views (`avtrain/synth.py`, offline, no new data): re-render a cached frame from
+      its depth as if the car were shifted up to ±`--synth-shift-m` (1.0) sideways and yawed up to
+      ±`--synth-yaw-deg` (5), and move the path label so it rejoins the expert's line over 12 m.
+      `--synth-fraction 0.3` re-renders 30% of training frames (validation never). Tested on a synthetic
+      ground plane only: look at real frames first with `python -m tools.preview_synth v2` (original vs
+      shifted/yawed views with their path labels, hole-filled areas hatched). Untested in closed loop
+- [x] DAgger round 1 (`tools/dagger_collect`, `avtrain/dagger`): the policy drives the train routes, and
+      every frame is labelled with a path back to the AI's own recorded line (not the lane centre: the AI
+      is up to ~2.7 m off it in turns). ~38k frames; 2 seeds, each tested twice on the 12 test routes:
+  - labels in turns included: 3/12 every time. They tell a car inside the corner to straighten out.
+  - no labels under a turn command (`stored_path_targets`): 6-7/12, 62% mean completion; the same recipe
+    without DAgger got 4-7/12 and ~61%. These use the newer drive-monitor rules (right road edge).
+- [ ] Larger and more frequent swerves
 - [ ] A-to-B trips inside the test area: shortest road-graph route between two points; success rate
 - [x] Route width data: some route starts taper to ~4 m on wide roads (test_03/05/08). Route files now
       carry the real right road edge (`python -m tools.add_road_edges stage1_cov`), and the drive monitor

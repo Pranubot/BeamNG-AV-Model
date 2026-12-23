@@ -17,16 +17,23 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from avtrain.pathing import PATH_DISTANCES
-from avtrain.pathtargets import TELEMETRY_COLUMNS, episode_path_targets
+from avtrain.pathtargets import TELEMETRY_COLUMNS, episode_path_targets, stored_path_targets
 from tools.build_train_cache import CACHE_ROOT
 
 
 def _episode(ep_dir: str) -> tuple[str, np.ndarray, np.ndarray, np.ndarray]:
-    tel = pd.read_parquet(Path(ep_dir) / "telemetry.parquet", columns=TELEMETRY_COLUMNS + ["episode_id"])
-    tel = tel.sort_values("frame").reset_index(drop=True)
-    paths, speed = episode_path_targets(tel)
+    file = Path(ep_dir) / "telemetry.parquet"
+    if "expert_path" in pq.read_schema(file).names:  # tools.dagger_collect: labels made while driving
+        tel = pd.read_parquet(file, columns=["episode_id", "frame", "command", "expert_path", "expert_speed"])
+        tel = tel.sort_values("frame").reset_index(drop=True)
+        paths, speed = stored_path_targets(tel)
+    else:
+        tel = pd.read_parquet(file, columns=TELEMETRY_COLUMNS + ["episode_id"])
+        tel = tel.sort_values("frame").reset_index(drop=True)
+        paths, speed = episode_path_targets(tel)
     return str(tel["episode_id"].iat[0]), tel["frame"].to_numpy(), paths, speed
 
 
