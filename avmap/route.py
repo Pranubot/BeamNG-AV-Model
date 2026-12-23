@@ -29,6 +29,15 @@ class PlannedRoute:
         return cls(name, raw["level"], raw["closed"], raw["spacing_m"], np.asarray(raw["points"]), raw)
 
     @property
+    def right_edge(self) -> np.ndarray:
+        # Per point: centre line -> right road edge (m). From tools.add_road_edges
+        # when the route file has it, else half the route's own segment width.
+        edge = self.raw.get("right_edge_m")
+        if edge is not None and len(edge) == len(self.points):
+            return np.asarray(edge, dtype=np.float64)
+        return self.points[:, 3] / 2.0
+
+    @property
     def length(self) -> float:
         return len(self.points) * self.spacing if self.closed else (len(self.points) - 1) * self.spacing
 

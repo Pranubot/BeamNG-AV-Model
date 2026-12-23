@@ -67,6 +67,9 @@ python -m tools.build_path_targets v2                         # future-path / sp
 python -m tools.train --cache v2 --run-name p1 --target path --no-speed-input --include-start \
     --command-power 0.5 --weight-decay 0.01 --epochs 6        # -> outputs/train/p1
 python -m tools.drive --model p1 --routes test --save-frames 10 --run-name p1_test   # in the simulator
+#   live minimap window (route, junction commands, car + trail) by default; --no-map to hide it.
+#   --view adds a driver's view: camera, the model's planned path, nearby solid surfaces (red = close).
+#   --route-line also draws the route on the road in the sim: demo only, the policy's camera sees it
 python -m tools.maneuvers p1_test                             # per-maneuver scores (turns completed, lane error)
 python -m tools.compare p1_s0,p1_s1 p3_s0,p3_s1                # settings across seeds: real or noise?
 
@@ -265,5 +268,11 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
     without DAgger got 4-7/12 and ~61%. These use the newer drive-monitor rules (right road edge).
 - [ ] Larger and more frequent swerves
 - [ ] A-to-B trips inside the test area: shortest road-graph route between two points; success rate
-- [ ] Route width data: some route starts taper to ~4 m on wide roads (test_03/05/08), which also put
-      the AI's training lane next to the centre line there
+- [x] Route width data: some route starts taper to ~4 m on wide roads (test_03/05/08). Route files now
+      carry the real right road edge (`python -m tools.add_road_edges stage1_cov`), and the drive monitor
+      no longer ends a run for being right of the lane line while still on the road.
+      **Scores from before this change are stricter and not directly comparable.**
+- [ ] test_03/05/08 still fail, all at the same junction: the car is in the right-hand lane when the left
+      turn comes. The turn command starts only 15 m before the junction
+- [ ] Corner cutting: test_06 passes or fails by ~0.1 s of the off-route rule in its last left turn, so
+      repeat each drive test before comparing models

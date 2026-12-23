@@ -146,7 +146,7 @@ class Episode:
     def setup(self) -> None:
         hc, r = self.hcfg, self.route
         scenario = Scenario(hc.scenario.level, f"{hc.scenario.name}_{self.route_id}")
-        self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license="PRANU")
+        self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license=cfg.PLATE or "PRANU")
         for name, sensor in (("timer", Timer()), ("electrics", Electrics()), ("damage", Damage())):
             self.ego.sensors.attach(name, sensor)
         self.lane_offset = self.args.lane_fraction * r.points[self.start_index, 3]

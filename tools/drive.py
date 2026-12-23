@@ -32,10 +32,13 @@ from PIL import Image
 from beamng_harness.config import load_config
 
 from avmap import config as cfg
+from avmap.driveview import DriveView
 from avmap.episode import signed_offset
+from avmap.level import LevelArchive
+from avmap.livemap import LiveMap, clear_route_in_sim, draw_route_in_sim
 from avmap.route import PlannedRoute, RouteTracker
 from avmap.routeplan import CommandSchedule, Maneuver, with_windows
-from avmap.sim import capture_adhoc
+from avmap.sim import capture_adhoc, measure_sensor_offsets
 from avtrain.closedloop import DriveMonitor, SpeedController, controls_from_output
 from avtrain.policy import Policy
 from tools.collect import resolve_routes
@@ -62,6 +65,11 @@ def parse_args() -> argparse.Namespace:
                         "policy's accel output is logged but not used")
     p.add_argument("--no-launch-assist", action="store_true",
                    help="no minimum throttle from rest (avtrain.closedloop.controls_from_output)")
+    p.add_argument("--no-map", action="store_true", help="no live minimap window")
+    p.add_argument("--view", action="store_true",
+                   help="window with the camera view, the planned path and nearby solid surfaces (path models)")
+    p.add_argument("--route-line", action="store_true",
+                   help="also draw the route on the road in the sim (demo only: the policy's camera sees it)")
     p.add_argument("--device", default="cuda")
     return p.parse_args()
 
@@ -74,8 +82,9 @@ def checkpoint_path(model: str) -> Path:
 class PolicyDrive:
     """One route driven by the policy in a fresh scenario."""
 
-    def __init__(self, bng: BeamNGpy, hcfg, args, policy: Policy, route_id: str, start_m: float, out: Path):
-        self.bng, self.hcfg, self.args, self.policy = bng, hcfg, args, policy
+    def __init__(self, bng: BeamNGpy, hcfg, args, policy: Policy, route_id: str, start_m: float, out: Path,
+                 tiles=None):
+        self.bng, self.hcfg, self.args, self.policy, self.tiles = bng, hcfg, args, policy, tiles
         self.route = PlannedRoute.load(f"{args.route_set}/{route_id}")
         self.route_id, self.out = route_id, out
         self.start_m = start_m
@@ -88,7 +97,7 @@ class PolicyDrive:
     def setup(self) -> None:
         hc, r, c = self.hcfg, self.route, self.cam_cfg
         scenario = Scenario(hc.scenario.level, f"{hc.scenario.name}_drive_{self.route_id}")
-        self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license="POLICY")
+        self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license=cfg.PLATE or "POLICY")
         for name, sensor in (("timer", Timer()), ("electrics", Electrics()), ("damage", Damage())):
             self.ego.sensors.attach(name, sensor)
         lane_offset = self.args.lane_fraction * r.points[self.start_index, 3]
@@ -107,7 +116,16 @@ class PolicyDrive:
             is_render_annotations=False, is_render_instance=False, integer_depth=False,
         )
         self.ego.set_shift_mode("arcade")  # throttle/brake only; the policy has no gear output
+        self.route_lines = draw_route_in_sim(self.bng, r) if self.args.route_line else []
         self.bng.control.step(int(round(self.args.settle * hc.capture.steps_per_second)), wait=True)
+
+    def camera_on_road(self) -> tuple[float, float]:
+        # (metres ahead of the vehicle position, metres above the road) of the camera, measured in the sim
+        self.ego.sensors.poll()
+        st = self.ego.sensors["state"]
+        off = measure_sensor_offsets({"cam": self.cam}, st)["cam"]  # +X left, -Y forward, +Z up
+        road_z = float(self.route.points[self.start_index, 2])
+        return -off[1], off[2] + float(st["pos"][2]) - road_z
 
     def run(self) -> tuple[str, dict]:
         r, c, hc = self.route, self.cam_cfg, self.hcfg
@@ -123,6 +141,9 @@ class PolicyDrive:
         self.policy.reset()
         path_model = self.policy.head == "path"
         termination, frame, t_wall0, launch_frames = None, 0, time.monotonic(), 0
+        live = None if self.tiles is None else LiveMap(r, self.tiles, f"{self.route_id} ({r.raw['split']})",
+                                                       self.maneuvers)
+        view = DriveView(self.route_id, c.fov_y_deg, *self.camera_on_road()) if self.args.view else None
         with (self.out / f"{self.route_id}.jsonl").open("w", encoding="utf-8") as fh:
             try:
                 while termination is None:
@@ -149,7 +170,7 @@ class PolicyDrive:
                     launch_frames += launch
                     self.ego.control(**ctl)
                     t = frame * dt
-                    termination = monitor.update(t, progress, lateral, lane_target, r.points[tracker.index, 3] / 2,
+                    termination = monitor.update(t, progress, lateral, lane_target, float(r.right_edge[tracker.index]),
                                                  damage, speed)
                     fh.write(json.dumps({"frame": frame, "t": round(t, 2), "pos": [round(v, 3) for v in st["pos"]],
                                          "speed": round(speed, 3), "progress_m": round(progress, 2),
@@ -163,6 +184,12 @@ class PolicyDrive:
                     if self.args.save_frames and frame % self.args.save_frames == 0:
                         frames_dir.mkdir(parents=True, exist_ok=True)
                         Image.fromarray(np.ascontiguousarray(rgb)).save(frames_dir / f"{frame:06d}.jpg", quality=85)
+                    if live is not None:
+                        live.update(st["pos"], st["dir"], command=command, speed=speed, progress=progress,
+                                    extra=f"steer {steer:+.2f}  lane err {abs(lateral - lane_target):.2f} m")
+                    if view is not None:
+                        view.update(rgb, command=command, speed=speed, steer=steer, to_junction=to_junction,
+                                    target_speed=decision.get("target_speed"), **self.policy.last)
                     if frame % 100 == 0:
                         log.info("  %s frame %5d  %5.0f/%.0f m  %4.1f km/h  %-11s lane err %.2f m",
                                  self.route_id, frame, progress, r.length, speed * 3.6, command,
@@ -173,6 +200,11 @@ class PolicyDrive:
                 termination = "user_interrupt"
             finally:
                 self.cam.remove()
+                clear_route_in_sim(self.bng, self.route_lines)
+                if live is not None:
+                    live.close()
+                if view is not None:
+                    view.close()
         summary = {"route_id": self.route_id, "split": r.raw["split"], "termination": termination,
                    "frames": frame, "wall_seconds": round(time.monotonic() - t_wall0, 1),
                    "start_m": self.start_m, "launch_assist_frames": launch_frames,
@@ -209,6 +241,7 @@ def main() -> int:
         raise SystemExit(f"{out} already exists")
     out.mkdir(parents=True, exist_ok=True)
     policy = Policy(ckpt, device=args.device)
+    tiles = None if args.no_map else LevelArchive(hcfg.scenario.level, hcfg.beamng.home or cfg.BNG_HOME).minimap()
     log.info("model %s (epoch %s), %d routes -> %s", ckpt, policy.epoch, len(routes), out)
     b = hcfg.beamng
     bng = BeamNGpy(b.host, b.port, home=b.home or cfg.BNG_HOME, user=b.user)
@@ -217,7 +250,7 @@ def main() -> int:
     try:
         for route_id in routes:
             log.info("route %s", route_id)
-            drive = PolicyDrive(bng, hcfg, args, policy, route_id, starts.get(route_id, 0.0), out)
+            drive = PolicyDrive(bng, hcfg, args, policy, route_id, starts.get(route_id, 0.0), out, tiles)
             try:
                 drive.setup()
                 termination, summary = drive.run()
