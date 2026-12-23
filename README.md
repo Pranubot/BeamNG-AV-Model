@@ -257,8 +257,13 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       `--synth-fraction 0.3` re-renders 30% of training frames (validation never). Tested on a synthetic
       ground plane only: look at real frames first with `python -m tools.preview_synth v2` (original vs
       shifted/yawed views with their path labels, hole-filled areas hatched). Untested in closed loop
-- [ ] Then: larger and more frequent swerves; DAgger round (the policy drives, labelled with the route's
-      lane-centre path)
+- [x] DAgger round 1 (`tools/dagger_collect`, `avtrain/dagger`): the policy drives the train routes, and
+      every frame is labelled with a path back to the AI's own recorded line (not the lane centre: the AI
+      is up to ~2.7 m off it in turns). ~38k frames; 2 seeds, each tested twice on the 12 test routes:
+  - labels in turns included: 3/12 every time. They tell a car inside the corner to straighten out.
+  - no labels under a turn command (`stored_path_targets`): 6-7/12, 62% mean completion; the same recipe
+    without DAgger got 4-7/12 and ~61%. These use the newer drive-monitor rules (right road edge).
+- [ ] Larger and more frequent swerves
 - [ ] A-to-B trips inside the test area: shortest road-graph route between two points; success rate
 - [ ] Route width data: some route starts taper to ~4 m on wide roads (test_03/05/08), which also put
       the AI's training lane next to the centre line there

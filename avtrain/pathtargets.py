@@ -46,3 +46,20 @@ def episode_path_targets(tel: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
         if j < n and bad_before[j + 1] - bad_before[i] == 0:
             speed[i] = tel["speed"].iat[j]
     return paths, speed
+
+
+TURN_COMMANDS = ("left", "right")
+
+
+def stored_path_targets(tel: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    # DAgger episodes: the expert's path from the policy's pose, stored per frame
+    # (avtrain.dagger). The policy's own trajectory is not a label.
+    # Frames under a turn command get none: rejoining the expert's line mid-turn
+    # tells a car inside the corner to straighten out, and models trained on that
+    # missed right turns (dag1: 3/12 test routes, without these labels 6-7/12).
+    paths = np.full((len(tel), len(PATH_DISTANCES), 2), np.nan, np.float32)
+    speed = np.full(len(tel), np.nan, np.float32)
+    for i, (p, v, command) in enumerate(zip(tel["expert_path"], tel["expert_speed"], tel["command"])):
+        if p is not None and command not in TURN_COMMANDS:
+            paths[i], speed[i] = np.asarray(p, np.float32).reshape(-1, 2), v
+    return paths, speed
