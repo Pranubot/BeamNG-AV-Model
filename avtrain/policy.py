@@ -40,6 +40,7 @@ class Policy:
         self.speed_ctl = SpeedController(route_speed=8.3)  # path head: tracks the predicted target speed
         self.net.load_state_dict(state["model"])
         self.net.to(device).eval()
+        self.last: dict = {}  # path models: the last frame's full path and inverse depth, for display
 
     def preprocess(self, rgb: np.ndarray) -> np.ndarray:
         return resize_rgb(rgb, self.image_hw)
@@ -58,7 +59,9 @@ class Policy:
         img = torch.from_numpy(np.array(self.preprocess(rgb))).permute(2, 0, 1).float()[None].to(self.device) / 255.0
         route = torch.from_numpy(junction_feature([np.nan if to_junction is None else to_junction])).to(self.device)
         out = self.net(img, torch.tensor([COMMANDS.index(command)], device=self.device), route=route)
-        return out["path"][0].cpu().numpy(), float(out["speed"][0])
+        path = out["path"][0].cpu().numpy()
+        self.last = {"path": path, "depth": out["depth"][0].float().cpu().numpy()}
+        return path, float(out["speed"][0])
 
     def reset(self) -> None:
         self.speed_ctl.reset()

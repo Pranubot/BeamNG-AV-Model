@@ -80,7 +80,11 @@ class DriveMonitor:
             return "arrived"
         if self._held("left_road", lateral > half_width + LEFT_ROAD_MARGIN_M, t, FAIL_HOLD_S):
             return "left_road"
-        if self._held("off_route", abs(lateral - lane_target) > OFF_ROUTE_M, t, FAIL_HOLD_S):
+        # Right of the lane line but still on the road is another lane, not another
+        # route: the lane line hugs the centre where the route's width data tapers.
+        off_left = lane_target - lateral > OFF_ROUTE_M
+        off_right = lateral - lane_target > OFF_ROUTE_M and lateral > half_width
+        if self._held("off_route", off_left or off_right, t, FAIL_HOLD_S):
             return "off_route"
         self.moving = self.moving or speed >= 2.0
         # a stop counts once the car has moved (or never pulled away within the grace period)

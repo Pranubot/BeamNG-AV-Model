@@ -124,7 +124,7 @@ def main() -> None:
     bng.open(launch=b.launch)
 
     scenario = Scenario(hcfg.scenario.level, hcfg.scenario.name)
-    ego = Vehicle("ego", model=hcfg.scenario.vehicle_model, license="PRANU")
+    ego = Vehicle("ego", model=hcfg.scenario.vehicle_model, license=cfg.PLATE or "PRANU")
     ego.sensors.attach("timer", Timer())
     ego.sensors.attach("electrics", Electrics())
     lane_offset = (args.lane_offset if args.lane_offset is not None
