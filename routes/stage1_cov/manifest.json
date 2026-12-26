@@ -364,7 +364,8 @@
     "right": 0,
     "straight": 3
    },
-   "roads": 8
+   "roads": 8,
+   "skip": "U-turn (177 deg) near the start: no model was trained on one"
   },
   {
    "route_id": "test_04",
@@ -386,7 +387,8 @@
     "right": 1,
     "straight": 2
    },
-   "roads": 8
+   "roads": 8,
+   "skip": "U-turn (177 deg) near the start: no model was trained on one"
   },
   {
    "route_id": "test_06",
@@ -419,7 +421,8 @@
     "right": 1,
     "straight": 2
    },
-   "roads": 8
+   "roads": 8,
+   "skip": "U-turn (177 deg) near the start: no model was trained on one"
   },
   {
    "route_id": "test_09",

@@ -78,3 +78,14 @@ def test_turn_frames_get_no_dagger_label():
     paths, speed = stored_path_targets(tel)
     assert np.isfinite(paths).all((1, 2)).tolist() == [True, False, False, True]
     assert np.isfinite(speed).tolist() == [True, False, False, True]
+
+
+def test_drop_rules_hit_one_run_and_command():
+    from tools.build_path_targets import dropped
+
+    idx = pd.DataFrame({"episode_id": ["wide_train_01_r0"] * 2 + ["centre_train_01_r0"],
+                        "command": ["right", "left", "right"]})
+    assert dropped(idx, ["wide:right"]).tolist() == [True, False, False]
+    assert not dropped(idx, []).any()
+    with pytest.raises(SystemExit):
+        dropped(idx, ["typo:right"])

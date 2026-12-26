@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from avmap import config as cfg
-from avtrain.cache import CacheSpec, build_cache
+from avtrain.cache import CacheSpec, build_cache, extend_cache
 
 log = logging.getLogger("build_train_cache")
 CACHE_ROOT = cfg.REPO_ROOT / "data" / "train_cache"
@@ -39,6 +39,8 @@ def main() -> int:
     p.add_argument("runs", nargs="+", help="data/stage1/<run> or episode dirs")
     p.add_argument("--name", required=True, help="cache name under data/train_cache/")
     p.add_argument("--image-size", type=int, nargs=2, default=CacheSpec().image_hw, metavar=("H", "W"))
+    p.add_argument("--extend", default=None, metavar="CACHE",
+                   help="start from this cache's frames (hard links, no second copy) and add the runs to them")
     p.add_argument("--workers", type=int, default=6)
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -52,7 +54,10 @@ def main() -> int:
     spec = CacheSpec((h, w), (h // 4, w // 4))
     log.info("%d episodes -> %s", len(eps), out)
     t0 = time.monotonic()
-    cache = build_cache(eps, out, spec, workers=args.workers, log=log.info)
+    if args.extend:
+        cache = extend_cache(CACHE_ROOT / args.extend, eps, out, workers=args.workers, log=log.info)
+    else:
+        cache = build_cache(eps, out, spec, workers=args.workers, log=log.info)
     idx = cache.index
     log.info("%d frames (%d valid) in %.0f s; by split %s", len(idx), int(idx["label_valid"].sum()),
              time.monotonic() - t0, idx[idx["label_valid"]].groupby("split").size().to_dict())

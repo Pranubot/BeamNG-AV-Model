@@ -155,3 +155,20 @@ def test_no_perturbation_without_room_to_the_kerb():
     sched = PerturbationScheduler(np.random.default_rng(0), every_m=5.0)
     for f in range(100):
         assert sched.update(f, f * 0.1, 60 + f, 8.0, 0.0, clear=True, edge_gap=2.0).send is None  # < 1.8 + 0.6
+
+
+def test_little_kerb_room_starts_centre_ward_overrides_only_when_asked():
+    from avmap.perturb import PerturbationScheduler
+
+    def run(gap, centre_only, seed):
+        s = PerturbationScheduler(np.random.default_rng(seed), every_m=20.0, duration_range=(0.4, 0.4),
+                                  centre_only_gap_m=centre_only)
+        for f in range(60):
+            s.update(f, f / 10, f * 1.0, 8.0, 0.0, True, gap)
+        return s.perturbations
+
+    for seed in range(6):
+        assert run(1.5, None, seed) == [] and run(1.0, 1.2, seed) == []
+        got = run(1.5, 1.2, seed)
+        assert got and all(p.steer < 0 and not p.cut_short for p in got)
+    assert {p.steer > 0 for seed in range(6) for p in run(4.0, 1.2, seed)} == {True, False}

@@ -42,8 +42,8 @@ from beamng_harness.rig import SensorRig
 from avmap import config as cfg
 from avmap.episode import (DEPTH_UNITS_PER_M, KEEP_CODES, KEEP_PRIORITY, ExclusionState, ShardSink,
                            depth_png_bytes, derive_motion, primary_keep, rgb_png_bytes, sample_json, signed_offset)
-from avmap.perturb import (LUA_INSTALL, Decision, PerturbationScheduler, lua_clear, lua_set, relabel_failed_recoveries,
-                           stretch_is_clear)
+from avmap.perturb import (JUNCTION_BEFORE_M, LUA_INSTALL, Decision, PerturbationScheduler, lua_clear, lua_set,
+                           relabel_failed_recoveries, stretch_is_clear)
 from avmap.route import PlannedRoute, RouteTracker
 from avmap.routeplan import CommandSchedule, Maneuver
 from avmap.sim import ELECTRICS_KEYS, capture_adhoc, measure_sensor_offsets, start_path_driver, summarize_offsets
@@ -65,6 +65,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--speed-kph", type=float, default=None, help="default: the route's speed_kph")
     p.add_argument("--aggression", type=float, default=0.3)
     p.add_argument("--lane-fraction", type=float, default=0.25)
+    p.add_argument("--edge-room", type=float, default=None, metavar="M",
+                   help="with a larger --lane-fraction: move over only where this much room to the edge is left")
     p.add_argument("--settle", type=float, default=3.0, help="sim seconds to settle before the AI starts")
     p.add_argument("--start-m", type=float, default=0.0,
                    help="spawn this far along the route (train_09: its first point is in a dip the planned "
@@ -83,11 +85,19 @@ def parse_args() -> argparse.Namespace:
                    help="override magnitude range (normalized steering, random sign)")
     p.add_argument("--perturb-duration", type=float, nargs=2, default=(0.3, 0.6), metavar=("MIN", "MAX"),
                    help="override duration range (s)")
+    p.add_argument("--perturb-before-junction", type=float, default=JUNCTION_BEFORE_M, metavar="M",
+                   help="start no override closer than this before a junction (smaller = recoveries into turns)")
+    p.add_argument("--daylight-spread", type=float, default=0.0,
+                   help="random fixed sun position per episode, up to this fraction of a day from midday "
+                        "(0 = the level's own light; 0.25 = 6 h; reproducible per episode id)")
     p.add_argument("--perturb-seed", type=int, default=0, help="combined with the episode id for each schedule")
     p.add_argument("--perturb-max-lane-err", type=float, default=1.2,
                    help="centre side: end an override early once the car is this far (m) from its lane target")
     p.add_argument("--perturb-min-edge-gap", type=float, default=1.8,
                    help="kerb side: end an override once the car's centre is this close (m) to the road edge")
+    p.add_argument("--perturb-centre-only-gap", type=float, default=None, metavar="M",
+                   help="with less kerb room than an override needs, but at least this much (m), still start one, "
+                        "toward the centre (default: skip it)")
     p.add_argument("--abort-damage", type=float, default=1000.0,
                    help="end the episode when damage rises by this much in one frame (a collision)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -97,17 +107,25 @@ def parse_args() -> argparse.Namespace:
 def resolve_routes(names: list[str], route_set: str = ROUTE_DIR) -> list[str]:
     manifest = json.loads((cfg.ROUTES_DIR / route_set / "manifest.json").read_text(encoding="utf-8"))
     ids = [r["route_id"] for r in manifest["routes"]]
+    # a route with a "skip" reason runs only when asked for by its own id
+    active = [r for r in manifest["routes"] if not r.get("skip")]
     out: list[str] = []
     for n in names:
         if n == "all":
-            out += ids
+            out += [r["route_id"] for r in active]
         elif n in ("train", "val", "test"):
-            out += [r["route_id"] for r in manifest["routes"] if r["split"] == n]
+            out += [r["route_id"] for r in active if r["split"] == n]
         elif n in ids:
             out.append(n)
         else:
             raise SystemExit(f"unknown route or split {n!r}; known: {ids}")
     return list(dict.fromkeys(out))
+
+
+def daylight_time(episode_id: str, spread: float) -> float:
+    # BeamNG time of day (0 = midday, 0.5 = midnight), uniform within +-spread of midday.
+    rng = np.random.default_rng([7, int(zlib.crc32(episode_id.encode()))])
+    return round(float(rng.uniform(-spread, spread)) % 1.0, 4)
 
 
 def vec(v) -> list[float]:
@@ -121,6 +139,7 @@ class Episode:
         self.bng, self.hcfg, self.args = bng, hcfg, args
         self.route_set = getattr(args, "route_set", ROUTE_DIR)
         self.route = PlannedRoute.load(f"{self.route_set}/{route_id}")
+        self.route.edge_room = getattr(args, "edge_room", None)
         self.route_id, self.episode_id, self.out = route_id, episode_id, out
         self.maneuvers = [Maneuver(**m) for m in self.route.raw["maneuvers"]]
         self.speed_kph = args.speed_kph or self.route.raw.get("speed_kph", 30.0)
@@ -134,13 +153,15 @@ class Episode:
         self.dt = 1.0 / hcfg.capture.hz
         self.rows: list[dict] = []
         self.offsets: list[dict] = []
+        self.time_of_day: float | None = None  # None: the level's own light
         self.scheduler: PerturbationScheduler | None = None
         if getattr(args, "perturb", False):
             seed = [int(args.perturb_seed), int(zlib.crc32(episode_id.encode()))]  # reproducible per episode
             self.scheduler = PerturbationScheduler(
                 np.random.default_rng(seed), every_m=args.perturb_every_m, steer_range=tuple(args.perturb_steer),
                 duration_range=tuple(args.perturb_duration), hz=hcfg.capture.hz,
-                max_lane_err_m=args.perturb_max_lane_err, min_edge_gap_m=args.perturb_min_edge_gap)
+                max_lane_err_m=args.perturb_max_lane_err, min_edge_gap_m=args.perturb_min_edge_gap,
+                centre_only_gap_m=args.perturb_centre_only_gap)
             self.perturb_seed = seed
 
     def setup(self) -> None:
@@ -149,7 +170,7 @@ class Episode:
         self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license=cfg.PLATE or "PRANU")
         for name, sensor in (("timer", Timer()), ("electrics", Electrics()), ("damage", Damage())):
             self.ego.sensors.attach(name, sensor)
-        self.lane_offset = self.args.lane_fraction * r.points[self.start_index, 3]
+        self.lane_offset = float(r.lane_offsets(self.args.lane_fraction)[self.start_index])
         self.spawn = r.spawn_pose(self.start_index, self.lane_offset)
         scenario.add_vehicle(self.ego, pos=self.spawn[0], rot_quat=self.spawn[1])
         scenario.make(self.bng)
@@ -157,6 +178,10 @@ class Episode:
         self.bng.scenario.load(scenario)
         self.bng.scenario.start()
         self.bng.control.pause()
+        spread = float(getattr(self.args, "daylight_spread", 0.0) or 0.0)
+        if spread > 0:
+            self.time_of_day = daylight_time(self.episode_id, spread)
+            self.bng.env.set_tod(tod=self.time_of_day, play=False)
         c = self.cam_cfg
         self.cam = Camera(
             c.name, self.bng, self.ego, requested_update_time=-1.0,
@@ -188,6 +213,7 @@ class Episode:
         sink = ShardSink(self.out / "shards", self.episode_id, workers=a.writers)
         tracker = RouteTracker(r, self.start_index)
         tracker.travelled = self.start_index * r.spacing  # progress stays route-relative (maneuvers, arrival)
+        lane_offsets = r.lane_offsets(a.lane_fraction)
         excl = ExclusionState()
         schedule = CommandSchedule(self.maneuvers)
         stalled_since = off_since = None
@@ -209,14 +235,15 @@ class Episode:
                 missing = [k for k in ("colour", "depth") if captured.get(k) is None]
                 heading = r.heading(tracker.index, 4.0)
                 lateral = signed_offset(st["pos"], r.points[tracker.index], heading)
-                lane_target = a.lane_fraction * r.points[tracker.index, 3]
+                lane_target = float(lane_offsets[tracker.index])
                 speed = float(np.linalg.norm(st["vel"]))
                 command, to_junction, cmd_progress = schedule.update(tracker.travelled)
                 decision = Decision("clean", None, None)
                 if self.scheduler is not None:
                     edge_gap = r.points[tracker.index, 3] / 2 - lateral  # car centre to the kerb-side road edge
                     decision = self.scheduler.update(frame, sim_time, cmd_progress, speed, lateral - lane_target,
-                                                     stretch_is_clear(self.maneuvers, cmd_progress, self.start_m),
+                                                     stretch_is_clear(self.maneuvers, cmd_progress, self.start_m,
+                                                                      a.perturb_before_junction),
                                                      edge_gap)
                 reasons = excl.update(speed, lateral, r.points[tracker.index, 3] / 2, lane_target, damage,
                                       bool(missing), sim_time, perturbed=decision.phase != "clean")
@@ -348,12 +375,13 @@ class Episode:
                          "rule": "from the planned route at graph branch points; active approach_m before to "
                                  "exit_m after the junction", "maneuvers": self.route.raw["maneuvers"]},
             "keep_codes": KEEP_CODES, "keep_priority": list(KEEP_PRIORITY),
-            "route_set": self.route_set,
+            "route_set": self.route_set, "time_of_day": self.time_of_day,
             "perturbation": None if self.scheduler is None else {
                 "method": "steering override via a vehicle-Lua input.event hook while the AI stays engaged "
                           "(avmap.perturb); phases clean -> perturbation (keep 1) -> handover (settling, keep 2) "
                           "-> recovery (valid unless recovery_failed) -> clean",
                 "seed": self.perturb_seed, "every_m": self.args.perturb_every_m,
+                "centre_only_gap_m": self.args.perturb_centre_only_gap,
                 "steer_range": list(self.args.perturb_steer), "duration_range_s": list(self.args.perturb_duration),
                 "recover_tol_m": self.scheduler.recover_tol_m, "recover_hold_s": self.scheduler.recover_hold_s,
                 "recover_timeout_s": self.scheduler.recover_timeout_s,

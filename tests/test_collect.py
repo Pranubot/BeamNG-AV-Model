@@ -35,7 +35,7 @@ def drive(tmp_path, perturb: bool):
     # lane while it is applied and decays back afterwards.
     hcfg = load_config(str(cfg.REPO_ROOT / "configs" / "training_rig.yaml"))
     args = make_args(perturb=perturb, perturb_seed=0, perturb_every_m=60.0, perturb_steer=(0.1, 0.2),
-                     perturb_duration=(0.4, 0.8), perturb_max_lane_err=1.2, perturb_min_edge_gap=1.8, abort_damage=1000.0, route_set="stage1")
+                     perturb_duration=(0.4, 0.8), perturb_max_lane_err=1.2, perturb_min_edge_gap=1.8, perturb_centre_only_gap=None, abort_damage=1000.0, route_set="stage1")
     ep = Episode(None, hcfg, args, "train_01", "synthetic", tmp_path)
     r = ep.route
     w, h = hcfg.rig.cameras[0].resolution
@@ -157,3 +157,15 @@ def test_checker_flags_a_missing_sample(synthetic_episode):
                 tf.addfile(m, io.BytesIO(data))
     errors, _ = check_episode(ep_dir, n_decode=1)
     assert any("shard samples != telemetry" in e for e in errors)
+
+
+def test_a_skipped_route_runs_only_when_named(tmp_path, monkeypatch):
+    import json
+
+    from tools import collect
+    (tmp_path / "set").mkdir()
+    (tmp_path / "set" / "manifest.json").write_text(json.dumps({"routes": [
+        {"route_id": "a", "split": "test"}, {"route_id": "b", "split": "test", "skip": "U-turn"}]}))
+    monkeypatch.setattr(collect.cfg, "ROUTES_DIR", tmp_path)
+    assert collect.resolve_routes(["test"], "set") == ["a"] == collect.resolve_routes(["all"], "set")
+    assert collect.resolve_routes(["b"], "set") == ["b"]
