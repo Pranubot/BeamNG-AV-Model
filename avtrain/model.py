@@ -14,6 +14,8 @@ same encoder (plan section 8); it is a training signal only.
 
 from __future__ import annotations
 
+import math
+
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -27,6 +29,9 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 PATH_SCALE_M = 10.0  # path outputs are predicted in units of 10 m
 
 
+SPATIAL_CHANNELS = 32  # per feature-map cell, for models that keep the picture's layout
+
+
 def _up(cin: int, cout: int) -> nn.Sequential:
     # x2 upsampling block (bilinear + conv avoids transposed-conv checkerboards)
     return nn.Sequential(nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
@@ -35,7 +40,8 @@ def _up(cin: int, cout: int) -> nn.Sequential:
 
 class DrivingNet(nn.Module):
     def __init__(self, pretrained: bool = True, n_commands: int = len(COMMANDS), hidden: int = 256,
-                 head: str = "control", use_speed: bool = True, use_route: bool = False):
+                 head: str = "control", use_speed: bool = True, use_route: bool = False,
+                 spatial_hw: tuple[int, int] | None = None):
         super().__init__()
         if head not in ("control", "path"):
             raise ValueError(f"unknown head {head!r}")
@@ -48,7 +54,14 @@ class DrivingNet(nn.Module):
         self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1), persistent=False)
         self.speed_fc = nn.Sequential(nn.Linear(1, 64), nn.ReLU(inplace=True))
         self.route_fc = nn.Sequential(nn.Linear(1, 32), nn.ReLU(inplace=True)) if use_route else None
-        self.joint = nn.Sequential(nn.Linear(512 + 64 + (32 if use_route else 0), hidden), nn.ReLU(inplace=True),
+        # spatial_hw (image size): keep where things are in the picture (each feature-map cell, squeezed to
+        # SPATIAL_CHANNELS) instead of averaging the map, which keeps what is there but not where.
+        self.squeeze, n_image = None, 512
+        if spatial_hw is not None:
+            cells = math.ceil(spatial_hw[0] / 32) * math.ceil(spatial_hw[1] / 32)
+            self.squeeze = nn.Sequential(nn.Conv2d(512, SPATIAL_CHANNELS, 1), nn.ReLU(inplace=True))
+            n_image = SPATIAL_CHANNELS * cells
+        self.joint = nn.Sequential(nn.Linear(n_image + 64 + (32 if use_route else 0), hidden), nn.ReLU(inplace=True),
                                    nn.Dropout(0.3))
         self.branches = nn.ModuleList(
             nn.Sequential(nn.Linear(hidden, hidden), nn.ReLU(inplace=True), nn.Linear(hidden, n_out))
@@ -58,7 +71,7 @@ class DrivingNet(nn.Module):
     def forward(self, image: torch.Tensor, command: torch.Tensor, speed: torch.Tensor | None = None,
                 route: torch.Tensor | None = None) -> dict:
         feat = self.encoder((image - self.mean) / self.std)
-        pooled = feat.mean((2, 3))
+        pooled = feat.mean((2, 3)) if self.squeeze is None else self.squeeze(feat).flatten(1)
         if self.use_speed:
             spd = self.speed_fc(speed.view(-1, 1))
         else:  # same layer shapes either way; the speed path carries nothing

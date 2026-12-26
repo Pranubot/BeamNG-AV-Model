@@ -111,3 +111,21 @@ def test_synthetic_views_move_the_label_and_train_end_to_end(tmp_path):
                       pretrained=False, device="cpu", recovery_fraction=0.2, target="path", use_speed=False,
                       synth_fraction=0.5)
     assert np.isfinite(run_training(cfg, log=lambda *a: None)["best_val"])
+
+
+def test_training_starts_from_a_checkpoint_and_refuses_one_with_other_inputs(tmp_path):
+    from dataclasses import replace
+
+    import pytest
+    import torch
+    eps = [make_episode(tmp_path / "in", "ep_a", 12, "train"), make_episode(tmp_path / "in", "ep_b", 6, "val")]
+    build_cache(eps, tmp_path / "cache", CacheSpec((32, 48), (8, 12)), workers=1)
+    cfg = TrainConfig(cache=str(tmp_path / "cache"), out=str(tmp_path / "base"), epochs=1, batch_size=4, workers=0,
+                      pretrained=False, device="cpu")
+    run_training(cfg, log=lambda *a: None)
+    base = tmp_path / "base" / "last.pt"
+    run_training(replace(cfg, out=str(tmp_path / "tuned"), init=str(base), lr=1e-9, seed=5), log=lambda *a: None)
+    a, b = (torch.load(p, weights_only=False)["model"]["joint.0.weight"] for p in (base, tmp_path / "tuned" / "last.pt"))
+    assert torch.allclose(a, b, atol=1e-5)  # hardly any learning rate: still the checkpoint, not a fresh start
+    with pytest.raises(ValueError, match="use_speed"):
+        run_training(replace(cfg, out=str(tmp_path / "bad"), init=str(base), use_speed=False), log=lambda *a: None)

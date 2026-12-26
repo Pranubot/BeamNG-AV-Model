@@ -53,6 +53,8 @@ class TrainConfig:
     synth_fraction: float = 0.0  # path target: share of training frames re-rendered off-centre (avtrain.synth)
     synth_shift_m: float = 1.0   # synthetic views: sideways shift drawn from +-this
     synth_yaw_deg: float = 5.0   # synthetic views: yaw drawn from +-this
+    init: str | None = None  # checkpoint to start from (fine-tuning) instead of ImageNet weights
+    spatial: bool = False  # the path/control head sees the picture's layout, not its average (avtrain.model)
 
 
 def _loader(ds, cfg: TrainConfig, sampler=None) -> DataLoader:
@@ -137,6 +139,22 @@ def _epoch_line(epoch: int, row: dict, cfg: TrainConfig) -> str:
     return f"epoch {epoch:3d}  train {row['train_total']:.4f}  {val} depth {row['val_depth_l1']:.4f}  {row['seconds']:.0f}s"
 
 
+INIT_MUST_MATCH = {"target": "control", "use_speed": True, "use_route": False, "spatial": False}  # and defaults
+
+
+def load_init(net: torch.nn.Module, cfg: TrainConfig) -> None:
+    # The same network with the same inputs, or the weights would mean something else.
+    state = torch.load(cfg.init, map_location="cpu", weights_only=False)
+    theirs = state.get("config", {})
+    for k, default in INIT_MUST_MATCH.items():
+        if theirs.get(k, default) != getattr(cfg, k):
+            raise ValueError(f"{cfg.init} was trained with {k}={theirs.get(k, default)}, this run has {getattr(cfg, k)}")
+    windows = theirs.get("command_windows")
+    if windows and windows != cfg.command_windows:
+        raise ValueError(f"{cfg.init} was trained with command windows {windows}, this cache has {cfg.command_windows}")
+    net.load_state_dict(state["model"])
+
+
 def run_training(cfg: TrainConfig, log=print) -> dict:
     torch.manual_seed(cfg.seed)
     out = Path(cfg.out)
@@ -158,7 +176,10 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
                                     generator=torch.Generator().manual_seed(cfg.seed))
     train_dl, val_dl = _loader(train_ds, cfg, sampler), _loader(val_ds, cfg)
     net = DrivingNet(pretrained=cfg.pretrained, head=cfg.target, use_speed=cfg.use_speed,
-                     use_route=cfg.use_route).to(cfg.device)
+                     use_route=cfg.use_route,
+                     spatial_hw=cache.images.shape[1:3] if cfg.spatial else None).to(cfg.device)
+    if cfg.init:
+        load_init(net, cfg)
     opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     steps = cfg.epochs * len(train_dl)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg.lr, total_steps=steps, pct_start=0.1)

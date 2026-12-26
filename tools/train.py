@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 from dataclasses import fields
 
 from avmap import config as cfg
@@ -33,12 +34,16 @@ def main() -> int:
         p.add_argument("--" + name.replace("_", "-"), type=float, default=defaults[name])
     p.add_argument("--samples-per-epoch", type=int, default=None)
     p.add_argument("--no-pretrained", action="store_true")
+    p.add_argument("--init", default=None, metavar="CHECKPOINT",
+                   help="start from this .pt (same inputs and command windows); use a low --lr to keep what it knows")
     p.add_argument("--include-start", action="store_true", help="train on the pull-away from rest too")
     p.add_argument("--target", choices=("control", "path"), default="control",
                    help="control: steering/accel per frame; path: the next 20 m + speed (tools.build_path_targets)")
     p.add_argument("--no-speed-input", action="store_true", help="the model does not see the current speed")
     p.add_argument("--route-input", action="store_true",
                    help="the model also sees the distance to the next junction (index column to_junction_m)")
+    p.add_argument("--spatial", action="store_true",
+                   help="keep where things are in the picture instead of averaging it before the driving head")
     p.add_argument("--speed-weight", type=float, default=defaults["speed_weight"])
     p.add_argument("--lateral-weight", type=float, default=defaults["lateral_weight"],
                    help="path target: weight of the lateral (y) path error against forward (x)")
@@ -54,7 +59,8 @@ def main() -> int:
                        steer_weight=a.steer_weight, accel_weight=a.accel_weight,
                        recovery_fraction=a.recovery_fraction, command_power=a.command_power,
                        include_start=a.include_start, target=a.target, use_speed=not a.no_speed_input,
-                       use_route=a.route_input,
+                       use_route=a.route_input, spatial=a.spatial,
+                       init=str(Path(a.init).resolve()) if a.init else None,
                        speed_weight=a.speed_weight, lateral_weight=a.lateral_weight,
                        synth_fraction=a.synth_fraction, synth_shift_m=a.synth_shift_m, synth_yaw_deg=a.synth_yaw_deg,
                        samples_per_epoch=a.samples_per_epoch,
