@@ -17,6 +17,11 @@ LEFT_ROAD_MARGIN_M = 1.0  # car centre this far past the road edge -> off the ro
 MIN_HALF_WIDTH_M = 3.0    # route widths taper to ~3 m at some road ends (test_03/05 starts); real lanes don't
 FAIL_HOLD_S = 0.5         # a failure condition must persist this long
 COLLISION_DAMAGE = 50.0   # damage rise per frame that ends the drive
+# rules="ai": judged against the game AI's own line (tools.add_ai_line), which itself cuts 3-4 m inside
+# the lane line on left turns. Undisturbed it repeats that line within 0.2 m (1.9 m near turns).
+AI_FAR_M = 8.0            # this far from the AI's line: another road, or the wrong lane for the turn
+AI_OFF_M = 3.0            # left of the AI's line by most of a lane width...
+AI_OFF_HOLD_S = 5.0       # ...for this long: not a cut corner any more, the car isn't coming back
 TIME_FACTOR = 2.5         # time limit: this many times the route time at the target speed
 
 
@@ -44,7 +49,11 @@ class DriveMonitor:
     """Termination and metrics for one policy drive along a planned route."""
 
     def __init__(self, route_length: float, start_m: float, speed_mps: float, stall_s: float = 10.0,
-                 start_grace_s: float = 10.0):
+                 start_grace_s: float = 10.0, rules: str = "lane"):
+        if rules not in ("lane", "ai"):
+            raise ValueError(f"unknown rules {rules!r}")
+        self.rules = rules
+        self.ai_off: list[float] = []  # metres left of the AI's line, per frame
         self.route_length, self.start_m = route_length, start_m
         self.time_limit = TIME_FACTOR * (route_length - start_m) / max(speed_mps, 1.0) + start_grace_s
         self.stall_s, self.start_grace_s = stall_s, start_grace_s
@@ -64,7 +73,11 @@ class DriveMonitor:
         return t - start >= hold - 1e-9
 
     def update(self, t: float, progress_m: float, lateral: float, lane_target: float, half_width: float,
-               damage: float, speed: float) -> str | None:
+               damage: float, speed: float, ai_lateral: float | None = None) -> str | None:
+        if self.rules == "ai" and ai_lateral is None:
+            raise ValueError("rules 'ai' need the AI's line (tools.add_ai_line)")
+        if ai_lateral is not None:
+            self.ai_off.append(ai_lateral - lateral)
         self.t = t
         self.progress = max(self.progress, progress_m)
         self.lane_err.append(abs(lateral - lane_target))
@@ -82,10 +95,16 @@ class DriveMonitor:
             return "left_road"
         # Right of the lane line but still on the road is another lane, not another
         # route: the lane line hugs the centre where the route's width data tapers.
-        off_left = lane_target - lateral > OFF_ROUTE_M
-        off_right = lateral - lane_target > OFF_ROUTE_M and lateral > half_width
-        if self._held("off_route", off_left or off_right, t, FAIL_HOLD_S):
-            return "off_route"
+        if self.rules == "ai":
+            if self._held("off_route", abs(ai_lateral - lateral) > AI_FAR_M, t, FAIL_HOLD_S):
+                return "off_route"
+            if self._held("not_recovering", ai_lateral - lateral > AI_OFF_M, t, AI_OFF_HOLD_S):
+                return "not_recovering"
+        else:
+            off_left = lane_target - lateral > OFF_ROUTE_M
+            off_right = lateral - lane_target > OFF_ROUTE_M and lateral > half_width
+            if self._held("off_route", off_left or off_right, t, FAIL_HOLD_S):
+                return "off_route"
         self.moving = self.moving or speed >= 2.0
         # a stop counts once the car has moved (or never pulled away within the grace period)
         if self._held("stalled", (self.moving or t > self.start_grace_s) and speed < 0.3, t, self.stall_s):
@@ -97,12 +116,35 @@ class DriveMonitor:
     def summary(self) -> dict:
         err = np.asarray(self.lane_err) if self.lane_err else np.zeros(1)
         driven = self.progress - self.start_m
-        return {"completion": round(driven / max(self.route_length - self.start_m, 1e-6), 4),
+        ai = np.abs(self.ai_off) if self.ai_off else None
+        ai_part = {} if ai is None else {"ai_off_median_m": round(float(np.median(ai)), 3),
+                                         "ai_off_max_m": round(float(ai.max()), 2),
+                                         "ai_off_over_1_5m": round(float(np.mean(ai > 1.5)), 4)}
+        return {"rules": self.rules, **ai_part, "completion": round(driven / max(self.route_length - self.start_m, 1e-6), 4),
                 "distance_m": round(driven, 1), "sim_seconds": round(self.t, 1),
                 "lane_error_mean_m": round(float(err.mean()), 3),
                 "lane_error_p95_m": round(float(np.percentile(err, 95)), 3),
                 "lane_departures": self.departures,
                 "departures_per_km": round(self.departures / max(driven / 1000, 1e-3), 2)}
+
+
+class AfterFailure:
+    """Watches the car for a moment after it left the road or route.
+
+    The verdict stands, but the car is often about to hit something: without this
+    a drive that ends in a lamp post counts as "no collision".
+    """
+
+    WATCHED = ("off_route", "left_road", "not_recovering")
+
+    def __init__(self, damage: float, t: float, watch_s: float = 2.0):
+        self.last_damage, self.until, self.crashed = damage, t + watch_s, False
+
+    def update(self, t: float, damage: float) -> bool:
+        # True once there is nothing more to wait for.
+        self.crashed = self.crashed or damage - self.last_damage >= COLLISION_DAMAGE
+        self.last_damage = damage
+        return self.crashed or t >= self.until
 
 
 class SpeedController:

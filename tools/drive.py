@@ -39,7 +39,7 @@ from avmap.livemap import LiveMap, clear_route_in_sim, draw_route_in_sim
 from avmap.route import PlannedRoute, RouteTracker
 from avmap.routeplan import CommandSchedule, Maneuver, with_windows
 from avmap.sim import capture_adhoc, measure_sensor_offsets
-from avtrain.closedloop import DriveMonitor, SpeedController, controls_from_output
+from avtrain.closedloop import AfterFailure, DriveMonitor, SpeedController, controls_from_output
 from avtrain.policy import Policy
 from tools.collect import resolve_routes
 
@@ -70,6 +70,9 @@ def parse_args() -> argparse.Namespace:
                    help="window with the camera view, the planned path and nearby solid surfaces (path models)")
     p.add_argument("--route-line", action="store_true",
                    help="also draw the route on the road in the sim (demo only: the policy's camera sees it)")
+    p.add_argument("--rules", choices=("lane", "ai"), default="lane",
+                   help="lane: at most 4 m from the lane line; ai: judged against the game AI's own line "
+                        "(tools.add_ai_line), a cut corner is measured but does not end the drive")
     p.add_argument("--device", default="cuda")
     return p.parse_args()
 
@@ -135,12 +138,16 @@ class PolicyDrive:
         tracker = RouteTracker(r, self.start_index)
         tracker.travelled = self.start_index * r.spacing
         schedule = CommandSchedule(self.maneuvers)
-        monitor = DriveMonitor(r.length, self.start_m, speed_mps)
+        monitor = DriveMonitor(r.length, self.start_m, speed_mps, rules=self.args.rules)
+        ai_line = r.raw.get("ai_lateral_m")
+        if self.args.rules == "ai" and ai_line is None:
+            raise SystemExit(f"{self.route_id} has no AI line; add it with tools.add_ai_line")
         speed_ctl = SpeedController(speed_mps) if self.args.speed_control else None
         frames_dir = self.out / "frames" / self.route_id
         self.policy.reset()
         path_model = self.policy.head == "path"
         termination, frame, t_wall0, launch_frames = None, 0, time.monotonic(), 0
+        after, verdict, driven = None, None, 0
         live = None if self.tiles is None else LiveMap(r, self.tiles, f"{self.route_id} ({r.raw['split']})",
                                                        self.maneuvers)
         view = DriveView(self.route_id, c.fov_y_deg, *self.camera_on_road()) if self.args.view else None
@@ -170,8 +177,19 @@ class PolicyDrive:
                     launch_frames += launch
                     self.ego.control(**ctl)
                     t = frame * dt
-                    termination = monitor.update(t, progress, lateral, lane_target, float(r.right_edge[tracker.index]),
-                                                 damage, speed)
+                    if after is not None:  # already failed: only watch for a crash, record nothing
+                        if after.update(t, damage):
+                            termination = verdict
+                        self.bng.control.step(spf, wait=True)
+                        frame += 1
+                        continue
+                    verdict = monitor.update(t, progress, lateral, lane_target, float(r.right_edge[tracker.index]),
+                                             damage, speed, ai_line[tracker.index] if ai_line else None)
+                    driven = frame + 1
+                    if verdict in AfterFailure.WATCHED:
+                        after = AfterFailure(damage, t)
+                    else:
+                        termination = verdict
                     fh.write(json.dumps({"frame": frame, "t": round(t, 2), "pos": [round(v, 3) for v in st["pos"]],
                                          "speed": round(speed, 3), "progress_m": round(progress, 2),
                                          "lateral_m": round(lateral, 3), "lane_target_m": round(lane_target, 3),
@@ -206,7 +224,8 @@ class PolicyDrive:
                 if view is not None:
                     view.close()
         summary = {"route_id": self.route_id, "split": r.raw["split"], "termination": termination,
-                   "frames": frame, "wall_seconds": round(time.monotonic() - t_wall0, 1),
+                   "frames": driven, "crashed_after": bool(after and after.crashed),
+                   "wall_seconds": round(time.monotonic() - t_wall0, 1),
                    "start_m": self.start_m, "launch_assist_frames": launch_frames,
                    "speed_control": bool(speed_ctl), **monitor.summary()}
         return termination, summary
@@ -221,6 +240,7 @@ def aggregate(results: list[dict]) -> dict:
             "mean_completion": round(float(np.mean([r.get("completion", 0) for r in results])), 4),
             "distance_km": round(dist / 1000, 2),
             "km_per_failure": round(dist / 1000 / max(sum(r["termination"] != "arrived" for r in results), 1), 2),
+            "crashes": sum(r["termination"] == "collision" or bool(r.get("crashed_after")) for r in results),
             "lane_departures_per_km": round(deps / max(dist / 1000, 1e-3), 2),
             "terminations": {t: sum(r["termination"] == t for r in results) for t in {r["termination"] for r in results}}}
 
