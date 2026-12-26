@@ -33,3 +33,6 @@ data/slam/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Local research notes
+beamng_left_drift_fixes.csv
