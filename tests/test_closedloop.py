@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import torch
 
 from avtrain.closedloop import DriveMonitor, controls_from_output
@@ -129,3 +130,43 @@ def test_path_policy_acts_with_pure_pursuit_and_the_predicted_speed(tmp_path):
     from avtrain.pathing import pursuit_steer
     assert np.isclose(d["steer"], pursuit_steer(path, 8.0)) and np.isclose(d["target_speed"], tgt)
     assert (d["accel"] > 0) == (tgt > 0.0)  # from rest, any positive target speed means throttle
+
+
+def test_a_crash_just_after_leaving_the_route_is_seen():
+    from avtrain.closedloop import AfterFailure
+
+    hit = AfterFailure(damage=0.0, t=10.0)
+    assert not hit.update(10.5, 0.0)
+    assert hit.update(11.0, 800.0) and hit.crashed
+    clean = AfterFailure(damage=0.0, t=10.0)
+    assert not clean.update(11.9, 0.0)
+    assert clean.update(12.0, 0.0) and not clean.crashed
+
+
+def drive_beside_ai(offsets, rules, dt=0.1):
+    # offsets: metres left of the AI's line per frame; the AI drives 3.5 m left of the lane line
+    m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0, rules=rules)
+    for i, off in enumerate(offsets):
+        end = m.update(i * dt, i * 0.8, 0.5 - off, 4.0, 12.0, 0.0, 8.0, ai_lateral=0.5)
+        if end:
+            return end, i * dt, m
+    return None, None, m
+
+
+def test_ai_rules_let_a_cut_corner_go_on_and_measure_it():
+    cut = [0.0] * 10 + [3.5] * 30 + [0.0] * 10
+    assert drive_beside_ai(cut, "lane")[0] == "off_route"  # 7 m left of the lane line
+    end, _, m = drive_beside_ai(cut, "ai")
+    assert end is None and m.summary()["ai_off_max_m"] == 3.5
+
+
+def test_ai_rules_end_a_drive_that_does_not_come_back_or_takes_another_road():
+    end, t, _ = drive_beside_ai([3.5] * 100, "ai")
+    assert end == "not_recovering" and 4.9 < t < 5.2
+    assert drive_beside_ai([-9.0] * 20, "ai")[0] == "off_route"
+
+
+def test_ai_rules_need_the_ai_line():
+    m = DriveMonitor(route_length=500.0, start_m=0.0, speed_mps=8.0, rules="ai")
+    with pytest.raises(ValueError):
+        m.update(0.0, 0.0, 1.0, 1.0, 8.0, 0.0, 8.0)

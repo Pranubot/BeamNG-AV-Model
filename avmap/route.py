@@ -11,6 +11,10 @@ import numpy as np
 from . import config as cfg
 
 
+DEFAULT_LANE_FRACTION = 0.25
+EDGE_ROOM_SMOOTH_M = 10.0
+
+
 @dataclass
 class PlannedRoute:
     name: str
@@ -19,6 +23,7 @@ class PlannedRoute:
     spacing: float
     points: np.ndarray  # Nx4: x, y, z, road width
     raw: dict = field(repr=False, default_factory=dict)
+    edge_room: float | None = None  # metres to keep free at the right road edge (lane_offsets)
 
     @classmethod
     def load(cls, name: str) -> "PlannedRoute":
@@ -47,6 +52,19 @@ class PlannedRoute:
         d = self.points[j, :2] - self.points[i, :2]
         return math.atan2(d[1], d[0])
 
+    def lane_offsets(self, lane_fraction: float = 0.25) -> np.ndarray:
+        # Per point: how far right of the centre line to drive. With edge_room
+        # set, a larger fraction moves over only where the road is wide enough to
+        # leave that much room to its edge, never less than the usual quarter.
+        w = self.points[:, 3]
+        if self.edge_room is None:
+            return lane_fraction * w
+        usual = DEFAULT_LANE_FRACTION * w
+        off = np.maximum(usual, np.minimum(lane_fraction * w, w / 2 - self.edge_room))
+        k = max(int(round(EDGE_ROOM_SMOOTH_M / self.spacing)), 1)  # width steps must not become swerves
+        extra = np.convolve(np.pad(off - usual, k, mode="edge"), np.full(2 * k + 1, 1 / (2 * k + 1)), mode="valid")
+        return usual + extra
+
     def _indices(self, start: int, count: int) -> np.ndarray:
         idx = start + np.arange(count)
         if self.closed:
@@ -71,7 +89,7 @@ class PlannedRoute:
         d = self.points[ahead, :2] - self.points[behind, :2]
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         right = np.column_stack([d[:, 1], -d[:, 0]])
-        offset = lane_fraction * self.points[idx, 3]
+        offset = self.lane_offsets(lane_fraction)[idx]
         xy = self.points[idx, :2] + right * offset[:, None]
         return np.column_stack([xy, self.points[idx, 2], offset])
 

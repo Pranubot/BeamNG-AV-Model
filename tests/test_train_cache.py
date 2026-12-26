@@ -3,10 +3,11 @@ import tarfile
 
 import numpy as np
 import pandas as pd
+import pytest
 from PIL import Image
 
-from avtrain.cache import (DEPTH_FAR_M, DEPTH_NEAR_M, CacheSpec, build_cache, inverse_depth_map, load_cache,
-                           resize_rgb, tar_index)
+from avtrain.cache import (DEPTH_FAR_M, DEPTH_NEAR_M, CacheSpec, build_cache, extend_cache, inverse_depth_map,
+                           load_cache, resize_rgb, tar_index)
 
 
 def png(arr) -> bytes:
@@ -91,3 +92,22 @@ def test_dataset_pickles_the_cache_path_not_the_arrays(tmp_path):
     assert len(blob) < 24 * 32 * 3 * 5  # smaller than the image array itself
     again = pickle.loads(blob)
     assert np.allclose(again[1]["image"].numpy(), ds[1]["image"].numpy())
+
+
+def test_extend_cache_adds_episodes_and_leaves_the_base_usable(tmp_path):
+    spec = CacheSpec(image_hw=(24, 32), depth_hw=(6, 8))
+    a, b = make_episode(tmp_path / "in", "ep_a", 5), make_episode(tmp_path / "in", "ep_b", 3, "val")
+    base, out = tmp_path / "base", tmp_path / "more"
+    build_cache([a], base, spec, workers=1)
+    before = np.array(load_cache(base).images)
+    extend_cache(base, [b], out, workers=1)
+    c, whole = load_cache(out), build_cache([a, b], tmp_path / "whole", spec, workers=1)
+    assert np.array_equal(c.images, whole.images) and np.array_equal(c.depth, whole.depth)
+    pd.testing.assert_frame_equal(c.index, whole.index)
+    old = load_cache(base)
+    assert len(old.index) == 5 and np.array_equal(old.images[:5], before)
+    assert (base / "images.npy").samefile(out / "images.npy")  # no second copy
+    with pytest.raises(ValueError, match="already extended"):
+        extend_cache(base, [b], tmp_path / "again", workers=1)
+    with pytest.raises(ValueError, match="already in"):
+        extend_cache(out, [b], tmp_path / "twice", workers=1)

@@ -36,7 +36,8 @@ class Policy:
         self.head = self.config.get("target", "control")
         self.use_route = bool(self.config.get("use_route", False))
         self.net = DrivingNet(pretrained=False, head=self.head, use_speed=self.config.get("use_speed", True),
-                              use_route=self.use_route)
+                              use_route=self.use_route,
+                              spatial_hw=self.image_hw if self.config.get("spatial") else None)
         self.speed_ctl = SpeedController(route_speed=8.3)  # path head: tracks the predicted target speed
         self.net.load_state_dict(state["model"])
         self.net.to(device).eval()

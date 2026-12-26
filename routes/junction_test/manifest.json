@@ -1,0 +1,187 @@
+{
+ "version": 1,
+ "source": "stage1_cov",
+ "routes": [
+  {
+   "route_id": "left_01",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_01",
+    "start_m": 328.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_02",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_02",
+    "start_m": 156.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_03",
+   "split": "test",
+   "length_m": 114.0,
+   "cut_from": {
+    "route_id": "test_06",
+    "start_m": 82.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_04",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_08",
+    "start_m": 28.0,
+    "command": "left"
+   },
+   "skip": "U-turn (177 deg): no model was trained on one"
+  },
+  {
+   "route_id": "right_01",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_01",
+    "start_m": 78.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_02",
+   "split": "test",
+   "length_m": 114.0,
+   "cut_from": {
+    "route_id": "test_01",
+    "start_m": 222.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_03",
+   "split": "test",
+   "length_m": 114.0,
+   "cut_from": {
+    "route_id": "test_02",
+    "start_m": 50.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_04",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_04",
+    "start_m": 82.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_05",
+   "split": "test",
+   "length_m": 114.0,
+   "cut_from": {
+    "route_id": "test_05",
+    "start_m": 384.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_06",
+   "split": "test",
+   "length_m": 90.0,
+   "cut_from": {
+    "route_id": "test_04",
+    "start_m": 0.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "straight_01",
+   "split": "test",
+   "length_m": 114.0,
+   "cut_from": {
+    "route_id": "test_01",
+    "start_m": 36.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_02",
+   "split": "test",
+   "length_m": 90.0,
+   "cut_from": {
+    "route_id": "test_01",
+    "start_m": 478.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_03",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_03",
+    "start_m": 224.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_04",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_03",
+    "start_m": 376.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_05",
+   "split": "test",
+   "length_m": 114.0,
+   "cut_from": {
+    "route_id": "test_07",
+    "start_m": 28.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_06",
+   "split": "test",
+   "length_m": 116.0,
+   "cut_from": {
+    "route_id": "test_11",
+    "start_m": 64.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_07",
+   "split": "test",
+   "length_m": 94.0,
+   "cut_from": {
+    "route_id": "test_09",
+    "start_m": 0.0,
+    "command": "straight"
+   }
+  },
+  {
+   "route_id": "straight_08",
+   "split": "test",
+   "length_m": 86.0,
+   "cut_from": {
+    "route_id": "test_08",
+    "start_m": 0.0,
+    "command": "straight"
+   }
+  }
+ ]
+}

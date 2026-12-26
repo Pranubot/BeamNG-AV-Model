@@ -1,0 +1,226 @@
+{
+ "version": 1,
+ "source": "stage1_cov",
+ "routes": [
+  {
+   "route_id": "left_01",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_01",
+    "start_m": 262.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_02",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_02",
+    "start_m": 28.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_03",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_02",
+    "start_m": 472.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_04",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_03",
+    "start_m": 700.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_05",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 196.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_06",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 494.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_07",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_06",
+    "start_m": 186.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_08",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_07",
+    "start_m": 196.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_09",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_07",
+    "start_m": 452.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_10",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_08",
+    "start_m": 404.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_11",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_09",
+    "start_m": 38.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_12",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_10",
+    "start_m": 100.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_13",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_11",
+    "start_m": 126.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_14",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_12",
+    "start_m": 8.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_15",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_14",
+    "start_m": 26.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_16",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_16",
+    "start_m": 28.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_17",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_18",
+    "start_m": 136.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_18",
+   "split": "train",
+   "length_m": 94.0,
+   "cut_from": {
+    "route_id": "train_20",
+    "start_m": 818.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_19",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_21",
+    "start_m": 446.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_20",
+   "split": "train",
+   "length_m": 136.0,
+   "cut_from": {
+    "route_id": "train_23",
+    "start_m": 666.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_21",
+   "split": "train",
+   "length_m": 128.0,
+   "cut_from": {
+    "route_id": "train_10",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_22",
+   "split": "train",
+   "length_m": 124.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  }
+ ]
+}

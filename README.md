@@ -11,8 +11,9 @@ single forward camera and a route plan. Work so far:
 2. **Stage 1 data**: 40 coverage routes with junction commands and recovery swerves; about 132k
    labelled frames.
 3. **Stage 2 policy**: a ResNet-18 imitation model with command branches and a depth head,
-   evaluated by driving the test routes in closed loop. The current best path model (`p1`)
-   completes 5 of 12 test routes.
+   evaluated by driving the test routes in closed loop. The best model so far (`g1_b`) completes
+   8 of the 9 test routes without a U-turn, in both of its two test runs. The other 3 of the 12
+   routes start with a U-turn, which no model has been trained on.
 
 The longer-term collection plan is in [beamng_data_collection.md](beamng_data_collection.md).
 
@@ -70,11 +71,24 @@ python -m tools.drive --model p1 --routes test --save-frames 10 --run-name p1_te
 #   live minimap window (route, junction commands, car + trail) by default; --no-map to hide it.
 #   --view adds a driver's view: camera, the model's planned path, nearby solid surfaces (red = close).
 #   --route-line also draws the route on the road in the sim: demo only, the policy's camera sees it
+#   --rules ai judges against the game AI's own line (needs tools.add_ai_line) instead of the lane line
 python -m tools.maneuvers p1_test                             # per-maneuver scores (turns completed, lane error)
 python -m tools.compare p1_s0,p1_s1 p3_s0,p3_s1                # settings across seeds: real or noise?
 
+# Fine-tune an existing model, then test it junction by junction and on the full routes
+python -m tools.build_train_cache data/stage1/dag2a --name v10 --extend v4s   # add runs without copying the old
+                                                              # frames; then relabel and build targets as above
+python -m tools.train --cache v4s --run-name g1 --target path --no-speed-input --include-start \
+    --command-power 0.5 --weight-decay 0.01 --recovery-fraction 0.4 --lateral-weight 4 --synth-fraction 0.3 \
+    --init outputs/train/p3s_v3a/best.pt --epochs 1 --lr 3e-5
+python -m tools.drive --model outputs/train/g1/last.pt --route-set junction_test --routes test --run-name g1_junctions
+python -m tools.drive --model outputs/train/g1/last.pt --routes test --rules ai --run-name g1_ai
+python -m tools.score_drives g1_ai --reference data/stage1/cov1 --per-turn   # finished, clean, corner cuts, drift
+
 python -m pytest tests
 ```
+
+Routes with a `"skip"` reason in their `manifest.json` (the U-turns) only run when asked for by id.
 
 Plots go to `outputs/`, recordings to `data/sessions/<name>/`, SLAM exports and results to
 `data/slam/<session>/` (all gitignored). Sessions use the harness layout, so its replay works
@@ -272,7 +286,40 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
       carry the real right road edge (`python -m tools.add_road_edges stage1_cov`), and the drive monitor
       no longer ends a run for being right of the lane line while still on the road.
       **Scores from before this change are stricter and not directly comparable.**
-- [ ] test_03/05/08 still fail, all at the same junction: the car is in the right-hand lane when the left
-      turn comes. The turn command starts only 15 m before the junction
-- [ ] Corner cutting: test_06 passes or fails by ~0.1 s of the off-route rule in its last left turn, so
-      repeat each drive test before comparing models
+- [ ] test_03/05/08 all fail at the same junction because it is a **U-turn** (the road turns ~177 deg),
+      commanded as a plain left. No training route has one, so no model was ever shown one. (An earlier
+      version of this list blamed the command starting only 15 m before the junction.) The three routes are
+      skipped by default until there is a U-turn command and recordings of U-turns on training streets
+- [x] Earlier turn commands (60 m and 30 m before the junction instead of 15 m): worse. At 30 m the two
+      models passed 9 and 10 of the 18 junction clips and no left turn at all; at 15 m the best passed 15
+- [x] Junction test (`tools/plan_junction_tests`, `routes/junction_test`): one short clip per distinct junction
+      approach of the test routes (18, of which one is the U-turn), so an early failure no longer hides the
+      junctions behind it
+- [x] New drive rules (`tools.drive --rules ai`): the old rule ends a drive 4 m left of the lane line, but the game
+      AI itself cuts 3-4 m inside that line on some left turns, and centimetres decided results. The new rules
+      compare with the AI's own line (`ai_lateral_m` in the route files, from `tools/add_ai_line`): a drive ends
+      8 m from it, or after 5 s more than 3 m left of it. A cut corner is measured, not failed, so read
+      "finished" together with "clean" from `tools/score_drives` (no corner cut by more than 3 m).
+      **Not comparable with scores under the old rules**
+- [x] **Fine-tuning gently from `p3s_v3a` (`--init`) on the data with DAgger round 1 (`v4s`, 158k frames):**
+      new rules, 9 test routes without a U-turn, two seeds (a/b); junctions use the old rules, 17 clips
+
+      | model | fine-tuning | routes finished, run 1 / run 2 | junctions |
+      |---|---|---|---|
+      | `p3s_v3a` | none (starting point) | 6 / - | 15 |
+      | `ft_a`, `ft_b` | 3 epochs at 3e-5 | 7 / 5, 5 / - | 15, 16 |
+      | `g1_a`, **`g1_b`** | 1 epoch at 3e-5 | 6 / -, **8 / 8** | 14, 15 |
+      | `g3_a`, `g3_b` | 3 epochs at 1e-5 | 7 / 8, 8 / 8 | 16, 16 |
+
+      `g1_b` was picked on the validation routes and ties with `g3_b` on the test routes. Both finish 5 of the
+      8 cleanly. The seed alone moves a result by up to 2 routes
+- [x] Tried without a gain:
+  - a second DAgger round (39.5k more frames, `v10`): less drift on straights, but wider left turns (5-7 of 9);
+  - more turn frames per batch (`--command-power 0.75`): 5 and 7 of 9 (one run each), though the second passed all 17 junction clips;
+  - extra left-turn recordings with swerves on the approach (`routes/junction_train`, `routes/junction_late`): 13 and 14 of 18 junctions;
+  - keeping the image layout in front of the driving head (`--spatial`): 13 and 15 of 18 junctions.
+- [ ] Still failing: the left turn 403 m into test_10 (every fine-tuned model), and the right turn 243 m into val_03
+      (every model tested so far)
+- [ ] Corner cutting: the models cut ~1.6 m (right) to ~2.4 m (left) further inside than the AI on average, up to 4.8 m.
+      The training recordings don't do this (median 0.1 m), so it isn't copied from the data. To test: the fixed
+      8 m look-ahead of the pure pursuit in closed loop. It fitted the AI's own paths best offline

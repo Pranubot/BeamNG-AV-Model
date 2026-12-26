@@ -63,13 +63,15 @@ def lua_clear() -> str:
     return "rawget(_G, 'avmapPerturb').steer = nil"
 
 
-def stretch_is_clear(maneuvers: list[Maneuver], progress_m: float, start_m: float = 0.0) -> bool:
+def stretch_is_clear(maneuvers: list[Maneuver], progress_m: float, start_m: float = 0.0,
+                     before_m: float = JUNCTION_BEFORE_M) -> bool:
     # Away from the episode start and from every junction (plan: initially away
     # from junctions, barriers and high-speed corners). start_m: where along the
-    # route the episode spawned (collect --start-m).
+    # route the episode spawned (collect --start-m). A smaller before_m lets
+    # overrides start on the approach, so the AI recovers going into the turn.
     if progress_m - start_m < ROUTE_START_M:
         return False
-    return all(not (m.junction_m - JUNCTION_BEFORE_M <= progress_m <= m.junction_m + JUNCTION_AFTER_M)
+    return all(not (m.junction_m - before_m <= progress_m <= m.junction_m + JUNCTION_AFTER_M)
                for m in maneuvers)
 
 
@@ -112,7 +114,8 @@ class PerturbationScheduler:
                  duration_range=(0.3, 0.6), hz: float = 10.0, min_speed: float = 4.0, recover_tol_m: float = 0.5,
                  recover_hold_s: float = 1.0, recover_timeout_s: float = 8.0, max_lane_err_m: float = 1.2,
                  min_edge_gap_m: float = 1.8, start_edge_margin_m: float = 0.6, settle_tol_m: float = 0.6,
-                 settle_s: float = 1.0, kerb_scale: float = 0.6):
+                 settle_s: float = 1.0, kerb_scale: float = 0.6,
+                 centre_only_gap_m: float | None = None):
         # Pilot 4: 0.05-0.25 for up to 1.0 s put the car into a kerbside lamp post.
         # Pilot 5 (0.03-0.10, 0.3-0.6 s, 1.0 m symmetric cut-off): overrides themselves were mild, but
         # several started while the car was still ~1.8 m off target after a corner, and four events
@@ -122,6 +125,9 @@ class PerturbationScheduler:
         # start only with min_edge_gap_m + start_edge_margin_m of room; kerb-ward overrides scaled by
         # kerb_scale; on the centre side (empty opposite lane) cut at max_lane_err_m. Without edge_gap
         # max_lane_err_m applies to both sides.
+        # centre_only_gap_m: where the kerb side lacks that room but has at least this much, still start,
+        # always toward the centre (the usual lane line leaves under 2.4 m on many streets, so without
+        # this whole turn clips passed with no override). None = start nothing there.
         self.rng = rng
         self.every_m = every_m
         self.steer_range = steer_range
@@ -137,6 +143,7 @@ class PerturbationScheduler:
         self.settle_tol_m = settle_tol_m
         self.settle_s = settle_s
         self.kerb_scale = kerb_scale
+        self.centre_only_gap_m = centre_only_gap_m
         self.state = "idle"
         self.perturbations: list[Perturbation] = []
         self.next_trigger_m: float | None = None
@@ -150,6 +157,8 @@ class PerturbationScheduler:
     def _too_far(self, lane_err: float, edge_gap: float | None) -> bool:
         if edge_gap is None:
             return abs(lane_err) >= self.max_lane_err_m
+        if self.centre_only_gap_m is not None and self.perturbations[-1].steer * KERB_STEER_SIGN < 0:
+            return lane_err <= -self.max_lane_err_m  # moving away from the kerb
         return lane_err <= -self.max_lane_err_m or edge_gap < self.min_edge_gap_m
 
     def _track(self, cur: Perturbation, lane_err: float, edge_gap: float | None) -> None:
@@ -202,8 +211,11 @@ class PerturbationScheduler:
             self.settled_since = None
         settled = self.settled_since is not None and t - self.settled_since >= self.settle_s
         room = edge_gap is None or edge_gap >= self.min_edge_gap_m + self.start_edge_margin_m
-        if clear and settled and room and speed >= self.min_speed and progress_m >= self.next_trigger_m:
+        centre_only = not room and self.centre_only_gap_m is not None and edge_gap >= self.centre_only_gap_m
+        if clear and settled and (room or centre_only) and speed >= self.min_speed and progress_m >= self.next_trigger_m:
             sign = float(self.rng.choice([-1.0, 1.0]))
+            if centre_only:
+                sign = -KERB_STEER_SIGN
             magnitude = float(self.rng.uniform(*self.steer_range)) * (self.kerb_scale if sign == KERB_STEER_SIGN else 1.0)
             steer = sign * magnitude
             frames = max(int(round(self.rng.uniform(*self.duration_range) * self.hz)), 1)

@@ -1,3 +1,4 @@
+import numpy as np
 import torch
 
 from avtrain.model import DrivingNet, driving_loss
@@ -115,3 +116,27 @@ def test_lateral_weight_scales_only_the_sideways_path_error():
     loss = lambda out, w: path_loss(out, b, depth_weight=0, lateral_weight=w)[0].item()
     assert loss(off_x, 1.0) == loss(off_y, 1.0) == 0.5   # default: x and y count the same (mean over both)
     assert loss(off_x, 4.0) == 0.5 and loss(off_y, 4.0) == 2.0
+
+
+def test_spatial_model_tells_mirrored_feature_maps_apart_and_the_average_does_not():
+    cmd = torch.zeros(1, dtype=torch.long)
+    img = torch.zeros(1, 3, 168, 224)
+    for hw, differs in ((None, False), ((168, 224), True)):
+        torch.manual_seed(0)
+        net = DrivingNet(pretrained=False, head="path", use_speed=False, spatial_hw=hw).eval()
+        fmap = torch.rand(1, 512, 6, 7)
+        out = []
+        for f in (fmap, fmap.flip(3)):
+            net.encoder.forward = lambda x, f=f: f
+            out.append(net(img, cmd)["path"])
+        assert (not torch.allclose(out[0], out[1], atol=1e-4)) == differs
+
+
+def test_policy_loads_a_spatial_checkpoint(tmp_path):
+    from avtrain.policy import Policy
+    net = DrivingNet(pretrained=False, head="path", use_speed=False, spatial_hw=(168, 224)).eval()
+    torch.save({"model": net.state_dict(), "epoch": 1,
+                "config": {"target": "path", "use_speed": False, "spatial": True}}, tmp_path / "m.pt")
+    policy = Policy(tmp_path / "m.pt", device="cpu")
+    path, _ = policy.predict_path(np.zeros((900, 1200, 3), np.uint8), "left")
+    assert path.shape == (10, 2) and policy.net.squeeze is not None

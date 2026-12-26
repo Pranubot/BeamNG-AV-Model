@@ -59,6 +59,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lane-fraction", type=float, default=0.25)
     p.add_argument("--settle", type=float, default=3.0)
     p.add_argument("--writers", type=int, default=4)
+    p.add_argument("--data-root", type=Path, default=None,
+                   help="write the run here instead of data/stage1, e.g. on a bigger drive")
     p.add_argument("--device", default="cuda")
     a = p.parse_args()
     a.speed_kph, a.aggression, a.perturb = None, None, False  # read by tools.collect.Episode
@@ -172,7 +174,7 @@ def main() -> int:
         raise SystemExit(f"DAgger trains on what it drives; val/test routes are not allowed: {held_out}")
     starts = {k: float(v) for k, v in (s.split("=") for s in args.start_m)}
     experts = {x: load_expert_line(x, [Path(p) for p in args.expert_runs]) for x in routes}  # fail before the sim
-    root = cfg.REPO_ROOT / hcfg.capture.output_dir / args.run_name
+    root = (args.data_root or cfg.REPO_ROOT / hcfg.capture.output_dir) / args.run_name
     if root.exists():
         raise SystemExit(f"{root} already exists")
     (root / "episodes").mkdir(parents=True)

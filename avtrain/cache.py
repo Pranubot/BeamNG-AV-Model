@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tarfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
@@ -116,10 +117,18 @@ def build_cache(episode_dirs: list[Path], out: Path, spec: CacheSpec = CacheSpec
     n = sum(len(r) for r in rows)
     images = np.lib.format.open_memmap(out / "images.npy", "w+", np.uint8, (n, *spec.image_hw, 3))
     depth = np.lib.format.open_memmap(out / "depth.npy", "w+", np.float16, (n, *spec.depth_hw))
+    _fill(images, depth, 0, episode_dirs, spec, workers, log)
+    pd.concat(rows, ignore_index=True).to_parquet(out / "index.parquet")
+    (out / "spec.json").write_text(json.dumps({**asdict(spec), "depth_near_m": DEPTH_NEAR_M,
+                                               "depth_far_m": DEPTH_FAR_M,
+                                               "episodes": [str(e) for e in episode_dirs]}, indent=1))
+    return load_cache(out)
+
+
+def _fill(images, depth, start: int, episode_dirs: list[Path], spec: CacheSpec, workers: int, log) -> None:
     jobs = [(str(ep), spec) for ep in episode_dirs]
     pool = ProcessPoolExecutor(workers) if workers > 1 else None
     results = pool.map(_decode_episode, jobs) if pool else map(_decode_episode, jobs)
-    start = 0
     for ep, (imgs, deps) in zip(episode_dirs, results):
         images[start:start + len(imgs)] = imgs
         depth[start:start + len(deps)] = deps
@@ -129,10 +138,55 @@ def build_cache(episode_dirs: list[Path], out: Path, spec: CacheSpec = CacheSpec
         pool.shutdown()
     images.flush()
     depth.flush()
-    pd.concat(rows, ignore_index=True).to_parquet(out / "index.parquet")
-    (out / "spec.json").write_text(json.dumps({**asdict(spec), "depth_near_m": DEPTH_NEAR_M,
-                                               "depth_far_m": DEPTH_FAR_M,
-                                               "episodes": [str(e) for e in episode_dirs]}, indent=1))
+
+
+def _grow_npy(path: Path, rows: int) -> None:
+    # Make a .npy file longer along axis 0 without touching the rows it has
+    # (numpy pads the header so that the first dimension can grow in place).
+    with open(path, "r+b") as f:
+        version = np.lib.format.read_magic(f)
+        if version != (1, 0):
+            raise ValueError(f"{path}: unsupported npy version {version}")
+        shape, fortran, dtype = np.lib.format.read_array_header_1_0(f)
+        data_at = f.tell()
+        header = io.BytesIO()
+        np.lib.format.write_array_header_1_0(header, {"shape": (rows, *shape[1:]), "fortran_order": fortran,
+                                                      "descr": np.lib.format.dtype_to_descr(dtype)})
+        if fortran or rows < shape[0] or len(header.getvalue()) != data_at:
+            raise ValueError(f"{path}: can't grow {shape} to {rows} rows in place")
+        f.truncate(data_at + int(np.prod((rows, *shape[1:]), dtype=np.int64)) * dtype.itemsize)
+        f.seek(0)
+        f.write(header.getvalue())
+
+
+def extend_cache(base: Path, episode_dirs: list[Path], out: Path, workers: int = 6, log=print) -> FrameCache:
+    """New cache = base's frames plus more episodes, without a second copy of the frames.
+
+    images.npy and depth.npy are hard links to base's files, grown at the end.
+    base stays usable: its index never points at the new rows. Labels
+    (tools.relabel_commands, tools.build_path_targets) must be made for the new cache.
+    """
+    base, out = Path(base), Path(out)
+    old = load_cache(base)
+    n, spec, raw = len(old.index), old.spec, json.loads((base / "spec.json").read_text())
+    if len(old.images) != n or len(old.depth) != n:
+        raise ValueError(f"{base} was already extended; extend the newest cache instead")
+    rows = [_episode_rows(ep) for ep in episode_dirs]
+    clash = set(old.index["episode_id"]) & {r["episode_id"].iloc[0] for r in rows}
+    if clash:
+        raise ValueError(f"already in {base}: {sorted(clash)[:3]}")
+    index = pd.concat([old.index[INDEX_COLUMNS], *rows], ignore_index=True)
+    del old  # Windows can't resize a file that is still memory-mapped
+    out.mkdir(parents=True)
+    for name in ("images.npy", "depth.npy"):
+        os.link(base / name, out / name)
+        _grow_npy(out / name, len(index))
+    _fill(np.load(out / "images.npy", mmap_mode="r+"), np.load(out / "depth.npy", mmap_mode="r+"),
+          n, episode_dirs, spec, workers, log)
+    index.to_parquet(out / "index.parquet")
+    keep = {k: raw[k] for k in (*asdict(spec), "depth_near_m", "depth_far_m")}
+    (out / "spec.json").write_text(json.dumps({**keep, "extends": base.name, "episodes":
+                                               raw["episodes"] + [str(e) for e in episode_dirs]}, indent=1))
     return load_cache(out)
 
 

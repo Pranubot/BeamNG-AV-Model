@@ -1,0 +1,466 @@
+{
+ "version": 1,
+ "source": "stage1_cov",
+ "routes": [
+  {
+   "route_id": "left_01",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_01",
+    "start_m": 218.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_02",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_02",
+    "start_m": 428.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_03",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_03",
+    "start_m": 656.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_04",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 152.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_05",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 450.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_06",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_06",
+    "start_m": 142.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_07",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_07",
+    "start_m": 152.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_08",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_07",
+    "start_m": 408.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_09",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_08",
+    "start_m": 360.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_10",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_10",
+    "start_m": 56.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_11",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_11",
+    "start_m": 82.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_12",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_18",
+    "start_m": 92.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_13",
+   "split": "train",
+   "length_m": 138.0,
+   "cut_from": {
+    "route_id": "train_20",
+    "start_m": 774.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_14",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_21",
+    "start_m": 402.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_15",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_23",
+    "start_m": 622.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_16",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_24",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_17",
+   "split": "train",
+   "length_m": 148.0,
+   "cut_from": {
+    "route_id": "train_09",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_18",
+   "split": "train",
+   "length_m": 140.0,
+   "cut_from": {
+    "route_id": "train_16",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_19",
+   "split": "train",
+   "length_m": 140.0,
+   "cut_from": {
+    "route_id": "train_02",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_20",
+   "split": "train",
+   "length_m": 120.0,
+   "cut_from": {
+    "route_id": "train_12",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_21",
+   "split": "train",
+   "length_m": 104.0,
+   "cut_from": {
+    "route_id": "train_10",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "left_22",
+   "split": "train",
+   "length_m": 100.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 0.0,
+    "command": "left"
+   }
+  },
+  {
+   "route_id": "right_01",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_01",
+    "start_m": 654.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_02",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_03",
+    "start_m": 12.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_03",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_04",
+    "start_m": 622.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_04",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_05",
+    "start_m": 600.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_05",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_06",
+    "start_m": 80.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_06",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_07",
+    "start_m": 4.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_07",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_07",
+    "start_m": 258.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_08",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_08",
+    "start_m": 148.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_09",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_09",
+    "start_m": 188.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_10",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_10",
+    "start_m": 356.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_11",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_11",
+    "start_m": 230.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_12",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_13",
+    "start_m": 252.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_13",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_13",
+    "start_m": 360.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_14",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_14",
+    "start_m": 40.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_15",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_14",
+    "start_m": 292.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_16",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_17",
+    "start_m": 486.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_17",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_19",
+    "start_m": 296.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_18",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_21",
+    "start_m": 40.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_19",
+   "split": "train",
+   "length_m": 156.0,
+   "cut_from": {
+    "route_id": "train_22",
+    "start_m": 14.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_20",
+   "split": "train",
+   "length_m": 154.0,
+   "cut_from": {
+    "route_id": "train_17",
+    "start_m": 0.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_21",
+   "split": "train",
+   "length_m": 126.0,
+   "cut_from": {
+    "route_id": "train_19",
+    "start_m": 0.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_22",
+   "split": "train",
+   "length_m": 110.0,
+   "cut_from": {
+    "route_id": "train_18",
+    "start_m": 0.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_23",
+   "split": "train",
+   "length_m": 110.0,
+   "cut_from": {
+    "route_id": "train_13",
+    "start_m": 0.0,
+    "command": "right"
+   }
+  },
+  {
+   "route_id": "right_24",
+   "split": "train",
+   "length_m": 84.0,
+   "cut_from": {
+    "route_id": "train_06",
+    "start_m": 0.0,
+    "command": "right"
+   }
+  }
+ ]
+}
