@@ -1,0 +1,193 @@
+{
+ "version": 1,
+ "created": "2026-12-26",
+ "area": "italy_city",
+ "level": "italy",
+ "seed": 1,
+ "params": {
+  "area": "italy_city",
+  "seed": 1,
+  "train": 6,
+  "val": 2,
+  "test": 2,
+  "min_len": 250.0,
+  "min_len_holdout": 300.0,
+  "min_drivability": 0.9,
+  "min_width": 6.0,
+  "max_len": 900.0,
+  "min_turns": 2,
+  "min_turns_holdout": 1,
+  "approach": 30.0,
+  "exit": 5.0,
+  "speed_kph": 30.0,
+  "out": "new_italy_city",
+  "coverage": 0.8,
+  "max_routes": 14
+ },
+ "routes": [
+  {
+   "route_id": "train_01",
+   "split": "train",
+   "length_m": 744.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 5
+   },
+   "roads": 6
+  },
+  {
+   "route_id": "train_02",
+   "split": "train",
+   "length_m": 680.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 3,
+    "straight": 4
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_03",
+   "split": "train",
+   "length_m": 750.0,
+   "maneuvers": {
+    "left": 5,
+    "right": 2,
+    "straight": 3
+   },
+   "roads": 10
+  },
+  {
+   "route_id": "train_04",
+   "split": "train",
+   "length_m": 660.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 2,
+    "straight": 4
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_05",
+   "split": "train",
+   "length_m": 524.0,
+   "maneuvers": {
+    "left": 4,
+    "right": 0,
+    "straight": 1
+   },
+   "roads": 4
+  },
+  {
+   "route_id": "train_06",
+   "split": "train",
+   "length_m": 512.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 3,
+    "straight": 3
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_07",
+   "split": "train",
+   "length_m": 386.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 2,
+    "straight": 2
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "train_08",
+   "split": "train",
+   "length_m": 460.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 3,
+    "straight": 2
+   },
+   "roads": 8
+  },
+  {
+   "route_id": "train_09",
+   "split": "train",
+   "length_m": 590.0,
+   "maneuvers": {
+    "left": 3,
+    "right": 2,
+    "straight": 3
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_10",
+   "split": "train",
+   "length_m": 482.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_11",
+   "split": "train",
+   "length_m": 452.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 7
+  },
+  {
+   "route_id": "train_12",
+   "split": "train",
+   "length_m": 370.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 2
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "train_13",
+   "split": "train",
+   "length_m": 482.0,
+   "maneuvers": {
+    "left": 2,
+    "right": 2,
+    "straight": 4
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_14",
+   "split": "train",
+   "length_m": 302.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 2,
+    "straight": 0
+   },
+   "roads": 5
+  }
+ ],
+ "coverage": {
+  "train": {
+   "directed_m": 7018.6,
+   "driven_m": 5566.6,
+   "fraction": 0.7931,
+   "routes": 14
+  }
+ },
+ "manifest_version": 2,
+ "bend_rule": "sharp bends without a graph branch get a turn command (avmap.routeplan.bend_maneuvers)"
+}

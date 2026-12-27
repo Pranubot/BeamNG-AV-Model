@@ -1,0 +1,43 @@
+{
+ "name": "east_west",
+ "level": "east_coast_usa",
+ "description": "Training only: western village. More different streets for the policy; the Belasco val and test streets stay unseen.",
+ "geofence": [
+  [
+   -942,
+   109
+  ],
+  [
+   -342,
+   109
+  ],
+  [
+   -342,
+   709
+  ],
+  [
+   -942,
+   709
+  ]
+ ],
+ "splits": {
+  "train": [
+   [
+    -942,
+    109
+   ],
+   [
+    -342,
+    109
+   ],
+   [
+    -342,
+    709
+   ],
+   [
+    -942,
+    709
+   ]
+  ]
+ }
+}

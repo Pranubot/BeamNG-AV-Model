@@ -1,0 +1,43 @@
+{
+ "name": "training_ground",
+ "level": "driver_training",
+ "description": "Training only: driver training streets. More different streets for the policy; the Belasco val and test streets stay unseen.",
+ "geofence": [
+  [
+   -522,
+   -251
+  ],
+  [
+   78,
+   -251
+  ],
+  [
+   78,
+   349
+  ],
+  [
+   -522,
+   349
+  ]
+ ],
+ "splits": {
+  "train": [
+   [
+    -522,
+    -251
+   ],
+   [
+    78,
+    -251
+   ],
+   [
+    78,
+    349
+   ],
+   [
+    -522,
+    349
+   ]
+  ]
+ }
+}

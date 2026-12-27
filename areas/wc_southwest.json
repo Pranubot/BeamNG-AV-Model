@@ -1,0 +1,43 @@
+{
+ "name": "wc_southwest",
+ "level": "west_coast_usa",
+ "description": "Training only: streets southwest of Belasco. More different streets for the policy; the Belasco val and test streets stay unseen.",
+ "geofence": [
+  [
+   -881,
+   -832
+  ],
+  [
+   -281,
+   -832
+  ],
+  [
+   -281,
+   -232
+  ],
+  [
+   -881,
+   -232
+  ]
+ ],
+ "splits": {
+  "train": [
+   [
+    -881,
+    -832
+   ],
+   [
+    -281,
+    -832
+   ],
+   [
+    -281,
+    -232
+   ],
+   [
+    -881,
+    -232
+   ]
+  ]
+ }
+}
