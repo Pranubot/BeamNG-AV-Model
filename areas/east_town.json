@@ -1,0 +1,43 @@
+{
+ "name": "east_town",
+ "level": "east_coast_usa",
+ "description": "Training only: town centre. More different streets for the policy; the Belasco val and test streets stay unseen.",
+ "geofence": [
+  [
+   338,
+   -457
+  ],
+  [
+   938,
+   -457
+  ],
+  [
+   938,
+   143
+  ],
+  [
+   338,
+   143
+  ]
+ ],
+ "splits": {
+  "train": [
+   [
+    338,
+    -457
+   ],
+   [
+    938,
+    -457
+   ],
+   [
+    938,
+    143
+   ],
+   [
+    338,
+    143
+   ]
+  ]
+ }
+}

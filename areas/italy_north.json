@@ -1,0 +1,43 @@
+{
+ "name": "italy_north",
+ "level": "italy",
+ "description": "Training only: streets west of the old town. More different streets for the policy; the Belasco val and test streets stay unseen.",
+ "geofence": [
+  [
+   245,
+   1116
+  ],
+  [
+   845,
+   1116
+  ],
+  [
+   845,
+   1716
+  ],
+  [
+   245,
+   1716
+  ]
+ ],
+ "splits": {
+  "train": [
+   [
+    245,
+    1116
+   ],
+   [
+    845,
+    1116
+   ],
+   [
+    845,
+    1716
+   ],
+   [
+    245,
+    1716
+   ]
+  ]
+ }
+}

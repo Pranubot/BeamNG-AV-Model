@@ -1,0 +1,43 @@
+{
+ "name": "italy_city",
+ "level": "italy",
+ "description": "Training only: old town. More different streets for the policy; the Belasco val and test streets stay unseen.",
+ "geofence": [
+  [
+   841,
+   816
+  ],
+  [
+   1441,
+   816
+  ],
+  [
+   1441,
+   1416
+  ],
+  [
+   841,
+   1416
+  ]
+ ],
+ "splits": {
+  "train": [
+   [
+    841,
+    816
+   ],
+   [
+    1441,
+    816
+   ],
+   [
+    1441,
+    1416
+   ],
+   [
+    841,
+    1416
+   ]
+  ]
+ }
+}

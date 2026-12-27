@@ -98,6 +98,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--perturb-centre-only-gap", type=float, default=None, metavar="M",
                    help="with less kerb room than an override needs, but at least this much (m), still start one, "
                         "toward the centre (default: skip it)")
+    p.add_argument("--data-root", type=Path, default=None,
+                   help="write the run here instead of data/stage1, e.g. on a bigger drive")
     p.add_argument("--abort-damage", type=float, default=1000.0,
                    help="end the episode when damage rises by this much in one frame (a collision)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -140,6 +142,7 @@ class Episode:
         self.route_set = getattr(args, "route_set", ROUTE_DIR)
         self.route = PlannedRoute.load(f"{self.route_set}/{route_id}")
         self.route.edge_room = getattr(args, "edge_room", None)
+        self.level = self.route.level or hcfg.scenario.level  # extra areas lie on other maps
         self.route_id, self.episode_id, self.out = route_id, episode_id, out
         self.maneuvers = [Maneuver(**m) for m in self.route.raw["maneuvers"]]
         self.speed_kph = args.speed_kph or self.route.raw.get("speed_kph", 30.0)
@@ -166,7 +169,7 @@ class Episode:
 
     def setup(self) -> None:
         hc, r = self.hcfg, self.route
-        scenario = Scenario(hc.scenario.level, f"{hc.scenario.name}_{self.route_id}")
+        scenario = Scenario(self.level, f"{hc.scenario.name}_{self.route_id}")
         self.ego = Vehicle("ego", model=hc.scenario.vehicle_model, license=cfg.PLATE or "PRANU")
         for name, sensor in (("timer", Timer()), ("electrics", Electrics()), ("damage", Damage())):
             self.ego.sensors.attach(name, sensor)
@@ -402,7 +405,7 @@ class Episode:
                 "label_timing": "row t pairs the image at t with the controls the AI applied at t",
             },
             "sim": {"steps_per_second": self.hcfg.capture.steps_per_second, "hz": self.hcfg.capture.hz,
-                    "vehicle": self.hcfg.scenario.vehicle_model, "level": self.hcfg.scenario.level},
+                    "vehicle": self.hcfg.scenario.vehicle_model, "level": self.level},
             **extra_meta,
         }
         (self.out / "meta.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
@@ -418,7 +421,7 @@ def main() -> int:
         raise SystemExit("the stage-1 collector expects exactly one camera in the rig")
     routes = resolve_routes(args.routes, args.route_set)
     run = args.run_name or datetime.now().strftime("%Y%m%d_%H%M%S")
-    root = cfg.REPO_ROOT / hcfg.capture.output_dir / run
+    root = (args.data_root or cfg.REPO_ROOT / hcfg.capture.output_dir) / run
     if root.exists():
         raise SystemExit(f"{root} already exists")
     (root / "episodes").mkdir(parents=True)

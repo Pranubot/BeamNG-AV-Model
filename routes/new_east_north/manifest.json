@@ -1,0 +1,116 @@
+{
+ "version": 1,
+ "created": "2026-12-26",
+ "area": "east_north",
+ "level": "east_coast_usa",
+ "seed": 1,
+ "params": {
+  "area": "east_north",
+  "seed": 1,
+  "train": 6,
+  "val": 2,
+  "test": 2,
+  "min_len": 250.0,
+  "min_len_holdout": 300.0,
+  "min_drivability": 0.9,
+  "min_width": 6.0,
+  "max_len": 900.0,
+  "min_turns": 2,
+  "min_turns_holdout": 1,
+  "approach": 30.0,
+  "exit": 5.0,
+  "speed_kph": 30.0,
+  "out": "new_east_north",
+  "coverage": 0.8,
+  "max_routes": 14
+ },
+ "routes": [
+  {
+   "route_id": "train_01",
+   "split": "train",
+   "length_m": 644.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 1,
+    "straight": 3
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_02",
+   "split": "train",
+   "length_m": 622.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 4
+   },
+   "roads": 4
+  },
+  {
+   "route_id": "train_03",
+   "split": "train",
+   "length_m": 434.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 1,
+    "straight": 1
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "train_04",
+   "split": "train",
+   "length_m": 578.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 3
+   },
+   "roads": 3
+  },
+  {
+   "route_id": "train_05",
+   "split": "train",
+   "length_m": 464.0,
+   "maneuvers": {
+    "left": 0,
+    "right": 1,
+    "straight": 5
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_06",
+   "split": "train",
+   "length_m": 464.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 4
+   },
+   "roads": 5
+  },
+  {
+   "route_id": "train_07",
+   "split": "train",
+   "length_m": 436.0,
+   "maneuvers": {
+    "left": 1,
+    "right": 0,
+    "straight": 3
+   },
+   "roads": 3
+  }
+ ],
+ "coverage": {
+  "train": {
+   "directed_m": 3428.4,
+   "driven_m": 1759.1,
+   "fraction": 0.5131,
+   "routes": 7
+  }
+ },
+ "manifest_version": 2,
+ "bend_rule": "sharp bends without a graph branch get a turn command (avmap.routeplan.bend_maneuvers)"
+}

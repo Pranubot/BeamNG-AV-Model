@@ -19,6 +19,27 @@ from avmap.level import LevelArchive
 from avmap.roadedge import right_edge
 
 
+# Where the level's lane data stops short of the real road (a street with parking on the right):
+# route: (from m, to m, kerb m right of the centre line), measured on 2026-12-27 from the
+# recorded depth pictures of cov1. The edge is set KERB_ROOM_M inside the kerb, which is what
+# the lane data gives on the streets it has right.
+MEASURED_KERBS = {
+    "stage1_cov/val_01": [(0, 70, 8.0)],
+    "stage1_cov/val_02": [(294, 352, 7.9)],
+    "stage1_cov/val_03": [(0, 60, 8.0)],
+    "stage1_cov/val_04": [(0, 30, 6.4), (250, 310, 7.9)],
+}
+KERB_ROOM_M = 0.5
+
+
+def with_measured_kerbs(edge: np.ndarray, route: str, spacing: float) -> np.ndarray:
+    out, at = np.array(edge, dtype=np.float64), np.arange(len(edge)) * spacing
+    for start, end, kerb in MEASURED_KERBS.get(route, ()):
+        here = (at >= start) & (at <= end)
+        out[here] = np.maximum(out[here], kerb - KERB_ROOM_M)
+    return out
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("route_sets", nargs="+")
@@ -33,6 +54,7 @@ def main() -> None:
                 levels[raw["level"]] = LevelArchive(raw["level"], cfg.BNG_HOME).roads
             pts = np.asarray(raw["points"], dtype=np.float64)
             edge = right_edge(pts, levels[raw["level"]])
+            edge = with_measured_kerbs(edge, f"{route_set}/{path.stem}", raw["spacing_m"])
             half = pts[:, 3] / 2.0
             raw["right_edge_m"] = [round(float(e), 3) for e in edge]
             path.write_text(json.dumps(raw, indent=1), encoding="utf-8")

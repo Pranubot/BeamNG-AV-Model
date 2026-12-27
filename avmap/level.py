@@ -27,10 +27,12 @@ from . import config as cfg
 
 
 def _loads_lenient(raw: bytes) -> dict:
-    # BeamNG JSON allows // comments and trailing commas.
+    # BeamNG JSON allows // comments, trailing commas and leaving out the comma
+    # at the end of a line (italy's map.json).
     text = raw.decode("utf-8", errors="ignore")
     text = re.sub(r"^\s*//[^\n]*", "", text, flags=re.MULTILINE)
     text = re.sub(r",(\s*[}\]])", r"\1", text)
+    text = re.sub(r'([}\]"\w])([ \t\r]*\n\s*)(?=["{\[])', r"\1,\2", text)
     return json.loads(text)
 
 

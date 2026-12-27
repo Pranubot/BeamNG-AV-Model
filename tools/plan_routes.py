@@ -87,7 +87,7 @@ def main() -> None:
     # validated stage1 set regenerates identically.
     assigned = (assign_roads(lvl.roads, area.splits, args.min_drivability, args.min_width, within=area.geofence)
                 if args.coverage else None)
-    for split in ("train", "val", "test"):
+    for split in [s for s in ("train", "val", "test") if s in area.splits]:  # extra areas only have train
         n = getattr(args, split)
         poly = area.splits[split]
         roads = assigned[split] if assigned else roads_in_region(lvl.roads, poly, min_drivability=args.min_drivability,

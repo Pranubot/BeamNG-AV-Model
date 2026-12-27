@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -20,20 +21,23 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from avtrain.pathing import PATH_DISTANCES
-from avtrain.pathtargets import TELEMETRY_COLUMNS, episode_path_targets, stored_path_targets
+from avtrain.pathtargets import TELEMETRY_COLUMNS, around_hit, episode_path_targets, stored_path_targets
 from tools.build_train_cache import CACHE_ROOT
 
 
-def _episode(ep_dir: str) -> tuple[str, np.ndarray, np.ndarray, np.ndarray]:
+def _episode(ep_dir: str, own_turns: tuple[float, float] | None = None) -> tuple[str, np.ndarray, np.ndarray, np.ndarray]:
     file = Path(ep_dir) / "telemetry.parquet"
     if "expert_path" in pq.read_schema(file).names:  # tools.dagger_collect: labels made while driving
-        tel = pd.read_parquet(file, columns=["episode_id", "frame", "command", "expert_path", "expert_speed"])
+        tel = pd.read_parquet(file, columns=["episode_id", "frame", "command", "expert_path", "expert_speed",
+                                             "expert_offset_m", "expert_heading_err"])
         tel = tel.sort_values("frame").reset_index(drop=True)
-        paths, speed = stored_path_targets(tel)
+        paths, speed = stored_path_targets(tel, own_turns)
     else:
-        tel = pd.read_parquet(file, columns=TELEMETRY_COLUMNS + ["episode_id"])
+        tel = pd.read_parquet(file, columns=TELEMETRY_COLUMNS + ["episode_id", "damage"])
         tel = tel.sort_values("frame").reset_index(drop=True)
         paths, speed = episode_path_targets(tel)
+        hit = around_hit(tel)
+        paths[hit], speed[hit] = np.nan, np.nan
     return str(tel["episode_id"].iat[0]), tel["frame"].to_numpy(), paths, speed
 
 
@@ -49,7 +53,8 @@ def dropped(idx: pd.DataFrame, rules: list[str]) -> np.ndarray:
     return out
 
 
-def build(name: str, workers: int = 8, drop: list[str] = ()) -> None:
+def build(name: str, workers: int = 8, drop: list[str] = (),
+          own_turns: tuple[float, float] | None = None) -> None:
     root = CACHE_ROOT / name
     spec = json.loads((root / "spec.json").read_text())
     idx = pd.read_parquet(root / "index.parquet", columns=["episode_id", "frame", "command"])
@@ -57,7 +62,7 @@ def build(name: str, workers: int = 8, drop: list[str] = ()) -> None:
     paths = np.full((len(idx), len(PATH_DISTANCES), 2), np.nan, np.float32)
     speed = np.full(len(idx), np.nan, np.float32)
     with ProcessPoolExecutor(workers) as pool:
-        for ep, frames, p, s in pool.map(_episode, spec["episodes"]):
+        for ep, frames, p, s in pool.map(partial(_episode, own_turns=own_turns), spec["episodes"]):
             rows = np.array([row[(ep, int(f))] for f in frames])
             paths[rows], speed[rows] = p, s
     gone = dropped(idx, drop)
@@ -65,7 +70,8 @@ def build(name: str, workers: int = 8, drop: list[str] = ()) -> None:
     np.save(root / "paths.npy", paths)
     np.save(root / "target_speed.npy", speed)
     spec["path_targets"] = {"distances_m": list(PATH_DISTANCES), "frame": "vehicle: x forward, y left",
-                            "speed_ahead_s": 1.0, "dropped": list(drop)}
+                            "speed_ahead_s": 1.0, "dropped": list(drop),
+                            "own_turns": own_turns}
     (root / "spec.json").write_text(json.dumps(spec, indent=1))
     ok = np.isfinite(paths[:, 0, 0])
     print(f"{name}: valid paths {ok.sum()} / {len(idx)}, valid target speeds {np.isfinite(speed).sum()}")
@@ -78,9 +84,12 @@ def main() -> int:
     p.add_argument("--drop", nargs="*", default=[], metavar="RUN:COMMAND",
                    help="no labels for these frames, e.g. turn_wide:right (the AI cuts right turns up to the "
                         "kerb when it starts from the kerb side); uses the cache's relabelled commands")
+    p.add_argument("--own-turns", nargs=2, type=float, default=None, metavar=("M", "DEG"),
+                   help="tools.dagger_collect episodes: also use the turn labels made up to this far off the AI's "
+                        "line and direction (default: none; meant for models with --route-shape)")
     a = p.parse_args()
     for c in a.caches:
-        build(c, a.workers, a.drop)
+        build(c, a.workers, a.drop, tuple(a.own_turns) if a.own_turns else None)
     return 0
 
 
