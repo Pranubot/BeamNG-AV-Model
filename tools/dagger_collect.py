@@ -36,6 +36,7 @@ from avmap.sim import capture_adhoc
 from avtrain.closedloop import COLLISION_DAMAGE, controls_from_output
 from avtrain.dagger import MAX_OFFSET_M, RECOVERY_OFFSET_M, load_expert_line
 from avtrain.policy import Policy
+from avtrain.routeshape import RouteShape
 from tools.collect import ARRIVAL_M, MIN_DRIVE_M, Episode, resolve_routes
 from tools.drive import checkpoint_path
 
@@ -89,6 +90,7 @@ class PolicyEpisode(Episode):
         tracker = RouteTracker(r, self.start_index)
         tracker.travelled = self.start_index * r.spacing
         schedule = CommandSchedule(self.schedule_maneuvers)
+        shape = RouteShape(r.points, r.spacing)
         self.policy.reset()
         self.progress = tracker.travelled
         frame, t0, last_damage, off_since, slow_since = 0, time.monotonic(), None, None, None
@@ -113,7 +115,8 @@ class PolicyEpisode(Episode):
                 if "colour" in missing:
                     raise RuntimeError("camera returned no colour frame")
                 rgb = np.frombuffer(cap["colour"], np.uint8).reshape(h, w, -1)[:, :, :3]
-                act = self.policy.act(rgb, speed, command, self.dt, to_junction)
+                act = self.policy.act(rgb, speed, command, self.dt, to_junction, shape.at(cmd_progress),
+                                      shape.turned(cmd_progress, yaw))
                 ctl = controls_from_output(act["steer"], act["accel"], speed)
 
                 lab = self.expert.label(st["pos"], yaw, tracker.index, speed)

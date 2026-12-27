@@ -49,11 +49,16 @@ class TrainConfig:
     use_speed: bool = True   # speed input to the model (path models train without it)
     speed_weight: float = 0.1  # path target: weight of the target-speed L1 (m/s) against the path L1 (m)
     use_route: bool = False  # junction-distance input (avtrain.data.junction_feature)
+    route_shape: bool = False  # with use_route: also the planned route's shape around the car (avtrain.routeshape)
+    route_heading: bool = False  # with route_shape: also the car's direction against the route's (RouteShape.turned)
     lateral_weight: float = 1.0  # path target: weight of the lateral (y) path error against forward (x)
     synth_fraction: float = 0.0  # path target: share of training frames re-rendered off-centre (avtrain.synth)
     synth_shift_m: float = 1.0   # synthetic views: sideways shift drawn from +-this
     synth_yaw_deg: float = 5.0   # synthetic views: yaw drawn from +-this
+    vary_pictures: bool = False  # stronger picture variation (avtrain.augment) instead of the mild jitter
     init: str | None = None  # checkpoint to start from (fine-tuning) instead of ImageNet weights
+    init_add_route: bool = False  # init has no route inputs: keep all it knows, let the new inputs start silent
+    history_m: float = 0.0  # > 0: also show the picture from this many metres earlier (avtrain.data.earlier_rows)
     spatial: bool = False  # the path/control head sees the picture's layout, not its average (avtrain.model)
 
 
@@ -75,7 +80,7 @@ def _rows(cache: FrameCache, split: str, cfg: TrainConfig) -> np.ndarray:
 
 
 def _loss(net: DrivingNet, b: dict, cfg: TrainConfig) -> tuple[torch.Tensor, dict]:
-    out = net(b["image"], b["command"], b["speed"], b["route"])
+    out = net(b["image"], b["command"], b["speed"], b["route"], b.get("past"))
     if cfg.target == "path":
         return path_loss(out, b, cfg.depth_weight, cfg.speed_weight, cfg.lateral_weight)
     return driving_loss(out, b, cfg.depth_weight, cfg.steer_weight, cfg.accel_weight)
@@ -91,7 +96,7 @@ def evaluate(net: DrivingNet, loader: DataLoader, cfg: TrainConfig) -> dict:
     pred_label, label_sq = 0.0, 0.0  # correction ratio sums over recovery frames
     for b in loader:
         b = _to(b, cfg.device)
-        out = net(b["image"], b["command"], b["speed"], b["route"])
+        out = net(b["image"], b["command"], b["speed"], b["route"], b.get("past"))
         if cfg.target == "path":
             pt = (out["path"] - b["path"]).norm(dim=2)  # B x K point distances (m)
             e = torch.stack([pt.mean(1), pt[:, -1], (out["speed"] - b["target_speed"]).abs()], 1)
@@ -139,20 +144,33 @@ def _epoch_line(epoch: int, row: dict, cfg: TrainConfig) -> str:
     return f"epoch {epoch:3d}  train {row['train_total']:.4f}  {val} depth {row['val_depth_l1']:.4f}  {row['seconds']:.0f}s"
 
 
-INIT_MUST_MATCH = {"target": "control", "use_speed": True, "use_route": False, "spatial": False}  # and defaults
+INIT_MUST_MATCH = {"target": "control", "use_speed": True, "use_route": False, "spatial": False, "history_m": 0.0,
+                   "route_shape": False, "route_heading": False}  # and defaults
 
 
 def load_init(net: torch.nn.Module, cfg: TrainConfig) -> None:
     # The same network with the same inputs, or the weights would mean something else.
     state = torch.load(cfg.init, map_location="cpu", weights_only=False)
     theirs = state.get("config", {})
+    added = ("use_route", "route_shape", "route_heading") if cfg.init_add_route else ()
+    if cfg.init_add_route and (theirs.get("use_route") or not cfg.use_route):
+        raise ValueError("init_add_route is for a start without route inputs and a run with them")
     for k, default in INIT_MUST_MATCH.items():
-        if theirs.get(k, default) != getattr(cfg, k):
+        if k not in added and theirs.get(k, default) != getattr(cfg, k):
             raise ValueError(f"{cfg.init} was trained with {k}={theirs.get(k, default)}, this run has {getattr(cfg, k)}")
     windows = theirs.get("command_windows")
     if windows and windows != cfg.command_windows:
         raise ValueError(f"{cfg.init} was trained with command windows {windows}, this cache has {cfg.command_windows}")
-    net.load_state_dict(state["model"])
+    weights = dict(state["model"])
+    if cfg.init_add_route:
+        # The route features are the last columns of the first joint layer: at zero, the network
+        # plans exactly as the start did until training finds a use for them.
+        own = net.state_dict()
+        old, joint = weights["joint.0.weight"], torch.zeros_like(own["joint.0.weight"]).cpu()
+        joint[:, :old.shape[1]] = old
+        weights["joint.0.weight"] = joint
+        weights.update({k: v for k, v in own.items() if k.startswith("route_fc.")})
+    net.load_state_dict(weights)
 
 
 def run_training(cfg: TrainConfig, log=print) -> dict:
@@ -167,8 +185,11 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
     if len(train_rows) == 0 or len(val_rows) == 0:
         raise ValueError(f"need train and val frames, got {len(train_rows)} / {len(val_rows)}")
     train_ds = DrivingFrames(cache, train_rows, augment=True, target=cfg.target, use_route=cfg.use_route,
-                             synth=(cfg.synth_fraction, cfg.synth_shift_m, cfg.synth_yaw_deg))
-    val_ds = DrivingFrames(cache, val_rows, target=cfg.target, use_route=cfg.use_route)
+                             synth=(cfg.synth_fraction, cfg.synth_shift_m, cfg.synth_yaw_deg),
+                             vary_pictures=cfg.vary_pictures, history_m=cfg.history_m, route_shape=cfg.route_shape,
+                             route_heading=cfg.route_heading)
+    val_ds = DrivingFrames(cache, val_rows, target=cfg.target, use_route=cfg.use_route, history_m=cfg.history_m,
+                           route_shape=cfg.route_shape, route_heading=cfg.route_heading)
     weights = sampling_weights(cache.index.iloc[train_rows].reset_index(drop=True), cfg.recovery_fraction,
                                cfg.command_power)
     sampler = WeightedRandomSampler(torch.as_tensor(weights, dtype=torch.double),
@@ -176,7 +197,8 @@ def run_training(cfg: TrainConfig, log=print) -> dict:
                                     generator=torch.Generator().manual_seed(cfg.seed))
     train_dl, val_dl = _loader(train_ds, cfg, sampler), _loader(val_ds, cfg)
     net = DrivingNet(pretrained=cfg.pretrained, head=cfg.target, use_speed=cfg.use_speed,
-                     use_route=cfg.use_route,
+                     use_route=cfg.use_route, use_history=cfg.history_m > 0, route_shape=cfg.route_shape,
+                     route_heading=cfg.route_heading,
                      spatial_hw=cache.images.shape[1:3] if cfg.spatial else None).to(cfg.device)
     if cfg.init:
         load_init(net, cfg)

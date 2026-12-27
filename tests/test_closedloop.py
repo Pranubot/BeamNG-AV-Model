@@ -130,6 +130,12 @@ def test_path_policy_acts_with_pure_pursuit_and_the_predicted_speed(tmp_path):
     from avtrain.pathing import pursuit_steer
     assert np.isclose(d["steer"], pursuit_steer(path, 8.0)) and np.isclose(d["target_speed"], tgt)
     assert (d["accel"] > 0) == (tgt > 0.0)  # from rest, any positive target speed means throttle
+    # straight for 6 m, then a bend: only a longer look-ahead steers already
+    bend = np.array([[2, 0], [4, 0], [6, 0], [8, 0.5], [9.5, 2]] + [[10.5, 4 + 2 * k] for k in range(5)], float)
+    near = Policy(ckpt, device="cpu", lookahead_m=5.0)
+    for p in (pol, near):
+        p.predict_path = lambda *a: (bend, 5.0)
+    assert near.act(rgb, 5.0, "left", 0.1)["steer"] == 0.0 != pol.act(rgb, 5.0, "left", 0.1)["steer"]
 
 
 def test_a_crash_just_after_leaving_the_route_is_seen():

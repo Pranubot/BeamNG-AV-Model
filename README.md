@@ -85,6 +85,16 @@ python -m tools.drive --model outputs/train/g1/last.pt --route-set junction_test
 python -m tools.drive --model outputs/train/g1/last.pt --routes test --rules ai --run-name g1_ai
 python -m tools.score_drives g1_ai --reference data/stage1/cov1 --per-turn   # finished, clean, corner cuts, drift
 
+# Route input (like a navigation unit: distance to the junction and the route's bend) and practice on the
+# models' own mid-turn frames
+python -m tools.build_path_targets v4t --own-turns 2 20       # also label own turn frames up to 2 m / 20 deg off
+python -m tools.build_route_shapes v4t                        # the route's shape at every frame
+python -m tools.train --cache v4t --run-name ot --target path --no-speed-input --include-start \
+    --command-power 0.5 --weight-decay 0.01 --recovery-fraction 0.4 --lateral-weight 4 --synth-fraction 0.3 \
+    --epochs 6 --route-input --route-shape
+python -m tools.drive --model outputs/train/ot/last.pt --with-models outputs/train/gt/last.pt --routes val \
+    --rules ai --run-name pair_val                            # average plan of two models (gt = g1's command on v4t)
+
 python -m pytest tests
 ```
 
@@ -318,8 +328,29 @@ on them; its COLMAP export uses the configured mounts, which are ~1.2 m off (see
   - more turn frames per batch (`--command-power 0.75`): 5 and 7 of 9 (one run each), though the second passed all 17 junction clips;
   - extra left-turn recordings with swerves on the approach (`routes/junction_train`, `routes/junction_late`): 13 and 14 of 18 junctions;
   - keeping the image layout in front of the driving head (`--spatial`): 13 and 15 of 18 junctions.
-- [ ] Still failing: the left turn 403 m into test_10 (every fine-tuned model), and the right turn 243 m into val_03
-      (every model tested so far)
+- [x] **Why the corners are cut:** once the car points into a turn too far, the models turn in even more, and the
+      training data had no examples of being off the line in a turn. `v4t` adds 2,402 of the models' own turn frames,
+      labelled with the way back to the AI's line (`--own-turns`). Validation: 4 streets, one run each (`g1_b`: 3).
+      Test: 9 routes, one run each unless noted. Cuts are the mean metres inside the AI's line on validation
+
+      | model | what is new | val | left / right cut | test | junctions (of 17) |
+      |---|---|---|---|---|---|
+      | `g1_b` | (best before) | 3 | 2.9 / 1.5 | **8, 8** | 15 |
+      | `ot_a`, `ot_b` | own turn frames + route shape, from scratch | 2*, 4 | - / 1.1, 4.6 / 1.3 | 7, 7 | 16, 15 |
+      | `nt_a` | `ot` + turns on streets of other maps | 4 | 4.7 / 1.5 | 7 | - |
+      | `hd_a` | `ot` + the car's direction against the route | 3 | 4.9 / 1.5 | - | - |
+      | `gt_a`, `gt_b` | own turn frames, 1 gentle epoch like `g1` | 1, 1 | 1.5, 1.3 / 1.5, 1.6 | - | - |
+      | `gr_a`, `gr_b` | `gt` + route shape, 2 epochs | 2, 2 | 1.7, 1.6 / 1.6, 1.7 | - | - |
+      | `ot_a`+`gt_a`, `ot_b`+`gt_b` | average plan of two models | 4, 4 | 2.4, 2.5 / 1.3, 1.3 | -, 5 | - |
+
+      \* both failures came from a wrong road edge in the route file (below), so this count is too low.
+      No model beats `g1_b` on the test routes. `ot` makes every turn it reaches there, including the left 403 m
+      into test_10 that `g1_b` always misses, but cuts lefts more, up to 3 m onto the oncoming side.
+      The gentle models have tidy lefts but turn too little. The pair looked best on validation and did not hold up
+- [x] Fixed a test error: the map's road edge at the start of val_01 and val_03 was 4 m too narrow, so good drives were
+      ended as "left_road" (`with_measured_kerbs` in `tools/add_road_edges`). The test routes were not affected
+- [ ] Still failing: test_02 and test_09, where `ot` and the pair follow a hospital driveway that forks off right after
+      the tram tracks, and lefts, which are either cut or not turned enough
 - [ ] Corner cutting: the models cut ~1.6 m (right) to ~2.4 m (left) further inside than the AI on average, up to 4.8 m.
       The training recordings don't do this (median 0.1 m), so it isn't copied from the data. To test: the fixed
       8 m look-ahead of the pure pursuit in closed loop. It fitted the AI's own paths best offline

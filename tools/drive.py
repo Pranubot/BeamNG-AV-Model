@@ -40,7 +40,8 @@ from avmap.route import PlannedRoute, RouteTracker
 from avmap.routeplan import CommandSchedule, Maneuver, with_windows
 from avmap.sim import capture_adhoc, measure_sensor_offsets
 from avtrain.closedloop import AfterFailure, DriveMonitor, SpeedController, controls_from_output
-from avtrain.policy import Policy
+from avtrain.policy import LOOKAHEAD_M, Policy, TeamPolicy
+from avtrain.routeshape import RouteShape
 from tools.collect import resolve_routes
 
 log = logging.getLogger("drive")
@@ -51,6 +52,8 @@ TRAIN_ROOT = cfg.OUTPUT_DIR / "train"
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", required=True, help="training run name (outputs/train/<run>/best.pt) or a .pt path")
+    p.add_argument("--with-models", nargs="+", default=[], metavar="MODEL",
+                   help="more path models that drive together with --model: the car follows the average plan")
     p.add_argument("--routes", nargs="+", required=True, help="route ids, split names or 'all'")
     p.add_argument("--route-set", default="stage1_cov")
     p.add_argument("--run-name", default=None, help="default: <model>_<timestamp>")
@@ -73,6 +76,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--rules", choices=("lane", "ai"), default="lane",
                    help="lane: at most 4 m from the lane line; ai: judged against the game AI's own line "
                         "(tools.add_ai_line), a cut corner is measured but does not end the drive")
+    p.add_argument("--lookahead", type=float, default=LOOKAHEAD_M, metavar="M",
+                   help="path models: steer toward the point this far along the planned path (up to 20 m)")
     p.add_argument("--device", default="cuda")
     return p.parse_args()
 
@@ -138,6 +143,7 @@ class PolicyDrive:
         tracker = RouteTracker(r, self.start_index)
         tracker.travelled = self.start_index * r.spacing
         schedule = CommandSchedule(self.maneuvers)
+        shape = RouteShape(r.points, r.spacing)
         monitor = DriveMonitor(r.length, self.start_m, speed_mps, rules=self.args.rules)
         ai_line = r.raw.get("ai_lateral_m")
         if self.args.rules == "ai" and ai_line is None:
@@ -168,7 +174,8 @@ class PolicyDrive:
                         raise RuntimeError("camera returned no colour frame")
                     arr = np.frombuffer(raw, np.uint8)
                     rgb = arr.reshape(h, w, -1)[:, :, :3]
-                    decision = self.policy.act(rgb, speed, command, dt, to_junction)
+                    decision = self.policy.act(rgb, speed, command, dt, to_junction, shape.at(progress),
+                                               shape.turned(progress, np.arctan2(st["dir"][1], st["dir"][0])))
                     steer, accel = decision["steer"], decision["accel"]
                     applied = speed_ctl.accel(command, speed, dt) if speed_ctl else accel
                     assist = not (self.args.no_launch_assist or speed_ctl or path_model)
@@ -227,7 +234,7 @@ class PolicyDrive:
                    "frames": driven, "crashed_after": bool(after and after.crashed),
                    "wall_seconds": round(time.monotonic() - t_wall0, 1),
                    "start_m": self.start_m, "launch_assist_frames": launch_frames,
-                   "speed_control": bool(speed_ctl), **monitor.summary()}
+                   "speed_control": bool(speed_ctl), "lookahead_m": self.policy.lookahead_m, **monitor.summary()}
         return termination, summary
 
 
@@ -250,8 +257,10 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     hcfg = load_config(args.config)
     ckpt = checkpoint_path(args.model)
-    if not ckpt.exists():
-        raise SystemExit(f"no checkpoint {ckpt}")
+    team = [checkpoint_path(m) for m in args.with_models]
+    for c in (ckpt, *team):
+        if not c.exists():
+            raise SystemExit(f"no checkpoint {c}")
     starts = {k: float(v) for k, v in (s.split("=") for s in args.start_m)}
     routes = resolve_routes(args.routes, args.route_set)
     run = args.run_name or f"{Path(args.model).stem if ckpt == Path(args.model) else args.model}_" \
@@ -260,7 +269,8 @@ def main() -> int:
     if (out / "summary.json").exists():
         raise SystemExit(f"{out} already exists")
     out.mkdir(parents=True, exist_ok=True)
-    policy = Policy(ckpt, device=args.device)
+    policy = TeamPolicy([ckpt, *team], device=args.device, lookahead_m=args.lookahead) if team \
+        else Policy(ckpt, device=args.device, lookahead_m=args.lookahead)
     tiles = None if args.no_map else LevelArchive(hcfg.scenario.level, hcfg.beamng.home or cfg.BNG_HOME).minimap()
     log.info("model %s (epoch %s), %d routes -> %s", ckpt, policy.epoch, len(routes), out)
     b = hcfg.beamng
@@ -285,7 +295,7 @@ def main() -> int:
             if termination == "user_interrupt":
                 break
     finally:
-        report = {"model": str(ckpt), "epoch": policy.epoch, "route_set": args.route_set,
+        report = {"model": str(ckpt), "with_models": [str(c) for c in team], "epoch": policy.epoch, "route_set": args.route_set,
                   "created": datetime.now().isoformat(), "aggregate": aggregate(results), "routes": results}
         (out / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         log.info("summary: %s", report["aggregate"])

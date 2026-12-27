@@ -7,12 +7,15 @@ import math
 import numpy as np
 import pandas as pd
 import torch
+import torch.nn.functional as F
 from torch.utils.data import Dataset
 
+from .augment import vary
 from .cache import FrameCache, load_cache
 from .synth import shifted_path, shifted_view
 
 COMMANDS = ("follow_lane", "left", "right", "straight")  # branch order of the model heads
+FRAME_HZ = 10.0  # recording and driving frame rate
 SPEED_SCALE = 10.0  # m/s -> model input (route speed is ~8.3 m/s)
 JUNCTION_NEAR_M, JUNCTION_FAR_M = -20.0, 60.0  # route input: signed distance to the junction, clipped to this
 JUNCTION_SCALE_M = 20.0
@@ -27,6 +30,24 @@ def junction_feature(dist_m) -> np.ndarray:
     d = np.asarray(dist_m, dtype=np.float64)
     d = np.where(np.isfinite(d), d, JUNCTION_FAR_M)
     return (np.clip(d, JUNCTION_NEAR_M, JUNCTION_FAR_M) / JUNCTION_SCALE_M).astype(np.float32)
+
+
+def route_feature(dist_m, shape: np.ndarray, turned=None) -> np.ndarray:
+    # Route input of a model with the route's shape: the junction distance, then avtrain.routeshape (radians),
+    # then for a model with route_heading the car's direction against the route's (RouteShape.turned).
+    parts = [junction_feature(np.atleast_1d(dist_m)), shape] + ([] if turned is None else [np.atleast_1d(turned)])
+    return np.column_stack(parts).astype(np.float32)
+
+
+def earlier_rows(index: pd.DataFrame, back_m: float) -> np.ndarray:
+    # For every row, the row of the same episode back_m of driving earlier (speed summed over
+    # the 10 Hz frames, as avtrain.policy.Policy does it); the episode's first row before that.
+    dist = (index["speed"].clip(lower=0) / FRAME_HZ).groupby(index["episode_id"]).cumsum().to_numpy()
+    out = np.arange(len(index))
+    for rows in index.groupby("episode_id", sort=False).indices.values():
+        d = dist[rows]
+        out[rows] = rows[np.maximum(np.searchsorted(d, d - back_m, side="right") - 1, 0)]
+    return out
 
 
 def targets(index: pd.DataFrame) -> np.ndarray:
@@ -90,17 +111,22 @@ class DrivingFrames(Dataset):
     """Samples for the rows `rows` of a FrameCache."""
 
     def __init__(self, cache: FrameCache, rows: np.ndarray, augment: bool = False, target: str = "control",
-                 use_route: bool = False, synth: tuple[float, float, float] = (0.0, 0.0, 0.0)):
+                 use_route: bool = False, synth: tuple[float, float, float] = (0.0, 0.0, 0.0),
+                 vary_pictures: bool = False, history_m: float = 0.0, route_shape: bool = False,
+                 route_heading: bool = False):
         # target "control": steering/accel labels; "path": path and target speed (avtrain.pathtargets)
         # use_route: also return the junction-distance input (index column to_junction_m, tools.relabel_commands)
         # synth: (fraction, max shift m, max yaw deg) of synthetic off-centre views (avtrain.synth;
         # path target with augment only)
         self.cache, self.rows, self.augment, self.target = cache, np.asarray(rows), augment, target
-        self.synth = synth
+        # vary_pictures: the stronger changes of avtrain.augment instead of the mild jitter (with augment only)
+        self.synth, self.vary_pictures = synth, vary_pictures
         if synth[0] > 0 and not (augment and target == "path"):
             raise ValueError("synthetic views need target='path' and augment=True (training set only)")
         if target == "path" and (cache.paths is None or cache.target_speed is None):
             raise ValueError("cache has no path targets; run tools.build_path_targets")
+        # history_m > 0: also return the picture from this much driving earlier ("past")
+        self.past = earlier_rows(cache.index, history_m)[self.rows] if history_m > 0 else None
         sub = cache.index.iloc[self.rows]
         self.targets = targets(sub)
         self.commands = sub["command"].map({c: i for i, c in enumerate(COMMANDS)}).to_numpy()
@@ -112,6 +138,16 @@ class DrivingFrames(Dataset):
             raise ValueError("cache index has no to_junction_m; run tools.relabel_commands cache <name>")
         self.route = junction_feature(sub["to_junction_m"].to_numpy()) if use_route \
             else np.full(len(self.rows), JUNCTION_FAR_M / JUNCTION_SCALE_M, np.float32)
+        if route_shape:  # with use_route: the route's shape as well
+            if not use_route or cache.route_shape is None:
+                raise ValueError("route_shape needs use_route and a cache with shapes (tools.build_route_shapes)")
+            if route_heading and cache.route_turned is None:
+                raise ValueError("route_heading needs route_turned.npy (tools.build_route_shapes)")
+            self.route = route_feature(sub["to_junction_m"].to_numpy(), cache.route_shape[self.rows],
+                                       cache.route_turned[self.rows] if route_heading else None)
+        elif route_heading:
+            raise ValueError("route_heading needs route_shape")
+        self.route_heading = route_heading
 
     def __getstate__(self) -> dict:
         # Pickling a memmap copies its whole contents (Windows DataLoader workers
@@ -137,21 +173,31 @@ class DrivingFrames(Dataset):
         depth_mask = depth > 0
         path = np.array(self.cache.paths[r], dtype=np.float32) if self.target == "path" else None
         fraction, max_shift, max_yaw_deg = self.synth
+        route = torch.tensor(self.route[i])
         if fraction > 0 and torch.rand(()) < fraction:  # torch RNG, see the jitter note below
             shift = float(max_shift * (2 * torch.rand(()) - 1))
             yaw = math.radians(float(max_yaw_deg * (2 * torch.rand(()) - 1)))
             rgb = shifted_view(rgb, self.cache.depth[r], shift, yaw)[0]
             path = shifted_path(path, shift, yaw)
+            if self.route_heading:
+                route[-1] += yaw  # the re-rendered car points this much further left
             depth_mask = torch.zeros_like(depth_mask)  # the depth target is for the original view
         img = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
-        if self.augment:  # mild photometric jitter; no flips (commands and right-hand traffic are not symmetric)
+        if self.augment and self.vary_pictures:
+            img, hidden = vary(img)
+            # no depth target behind a blocked-out patch
+            depth_mask = depth_mask & (F.adaptive_max_pool2d(hidden[None].float(), depth.shape)[0] == 0)
+        elif self.augment:  # mild photometric jitter; no flips (commands and right-hand traffic are not symmetric)
             # torch RNG: DataLoader seeds it per worker (a numpy Generator would repeat across workers)
             gain, bias = 0.75 + 0.5 * torch.rand(()), -0.1 + 0.2 * torch.rand(())
             tint = 0.92 + 0.16 * torch.rand(3, 1, 1)  # per-channel colour shift
             img = (img * gain * tint + bias + 0.02 * torch.randn_like(img)).clamp(0, 1)
         sample = {"image": img, "command": torch.tensor(int(self.commands[i])), "speed": torch.tensor(self.speed[i]),
-                  "route": torch.tensor(self.route[i]), "depth": depth, "depth_mask": depth_mask,
+                  "route": route, "depth": depth, "depth_mask": depth_mask,
                   "recovery": torch.tensor(bool(self.recovery[i]))}
+        if self.past is not None:
+            past = torch.from_numpy(np.array(self.cache.images[int(self.past[i])])).permute(2, 0, 1).float() / 255.0
+            sample["past"] = vary(past)[0] if self.augment and self.vary_pictures else past
         if self.target == "path":
             sample["path"] = torch.from_numpy(path)
             sample["target_speed"] = torch.tensor(float(self.cache.target_speed[r]))

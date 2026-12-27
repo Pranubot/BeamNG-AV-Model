@@ -73,7 +73,7 @@ def test_correction_ratio_compares_lateral_offsets_on_recovery_frames_only():
     label[:, CORRECTION_AT, 1] = torch.tensor([1.0, -2.0, 5.0])  # last frame is clean, so it must not count
 
     class HalfCorrection(torch.nn.Module):  # reproduces half of every lateral offset
-        def forward(self, image, command, speed, route):
+        def forward(self, image, command, speed, route, past=None):
             return {"path": label * torch.tensor([1.0, 0.5]), "speed": torch.zeros(3), "depth": torch.zeros(3, 2, 2)}
 
     b = {"image": torch.zeros(3, 3, 8, 8), "command": torch.zeros(3, dtype=torch.long), "speed": torch.zeros(3),
@@ -107,9 +107,15 @@ def test_synthetic_views_move_the_label_and_train_end_to_end(tmp_path):
     with pytest.raises(ValueError):  # never on validation frames
         DrivingFrames(cache, np.arange(4), target="path", synth=(0.5, 1.0, 5.0))
 
+    varied = DrivingFrames(cache, np.arange(4), augment=True, target="path", vary_pictures=True)
+    plain = DrivingFrames(cache, np.arange(4), augment=True, target="path")
+    pairs = [(varied[i % 4], plain[i % 4]) for i in range(40)]
+    assert all((v["path"] == p["path"]).all() for v, p in pairs)  # the road stays where it was
+    assert any(v["depth_mask"].sum() < p["depth_mask"].sum() for v, p in pairs)  # nothing asked behind a patch
+
     cfg = TrainConfig(cache=str(tmp_path / "cache"), out=str(tmp_path / "run"), epochs=1, batch_size=4, workers=0,
                       pretrained=False, device="cpu", recovery_fraction=0.2, target="path", use_speed=False,
-                      synth_fraction=0.5)
+                      synth_fraction=0.5, vary_pictures=True)
     assert np.isfinite(run_training(cfg, log=lambda *a: None)["best_val"])
 
 

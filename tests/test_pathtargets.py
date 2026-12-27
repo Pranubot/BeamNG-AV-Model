@@ -36,3 +36,14 @@ def test_a_collision_ahead_makes_the_path_invalid():
     reasons[60] = ["collision"]
     paths, _ = episode_path_targets(telemetry(reasons=reasons))
     assert np.isnan(paths[50]).all() and np.isfinite(paths[30]).all()
+
+
+def test_no_labels_just_before_and_after_the_ai_hits_something():
+    import pandas as pd
+
+    from avtrain.pathtargets import HIT_AFTER_M, HIT_CUT_M, around_hit
+
+    tel = pd.DataFrame({"pos_x": np.arange(100.0), "pos_y": 0.0, "damage": np.where(np.arange(100) >= 60, 60.0, 0.0)})
+    first, last = int(60 - HIT_CUT_M) + 1, int(60 + HIT_AFTER_M) - 1
+    assert np.flatnonzero(around_hit(tel)).tolist() == list(range(first, last + 1))
+    assert not around_hit(tel.assign(damage=3.0)).any()
